@@ -50,7 +50,10 @@ public class JdbcBadgeReader implements BadgeReader, AutoCloseable {
     Timestamp calculatedAt = row.getTimestamp("calculated_at");
     BigDecimal rawScore = row.getBigDecimal("score");
     BigDecimal grade = rawScore == null ? row.getBigDecimal("score_10")
-      : rawScore.divide(BigDecimal.TEN, 1, RoundingMode.HALF_UP);
+      : rawScore.divide(BigDecimal.TEN, 0, RoundingMode.CEILING);
+    if (grade != null) {
+      grade = grade.setScale(0, RoundingMode.CEILING).min(BigDecimal.TEN);
+    }
     return new BadgeRecord(
       row.getString("badge_type"),
       grade,
