@@ -26,7 +26,7 @@ class JdbcBadgeMysqlSmokeTest {
       assertThat(row.calculationStatus()).isEqualTo("CALCULATED");
       assertThat(row.score100()).isNotNull();
       assertThat(row.score10()).isEqualByComparingTo(
-        row.score100().divide(BigDecimal.TEN, 1, RoundingMode.HALF_UP));
+        row.score100().divide(BigDecimal.TEN, 0, RoundingMode.CEILING));
     });
   }
 }
