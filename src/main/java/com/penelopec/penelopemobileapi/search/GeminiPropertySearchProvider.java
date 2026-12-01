@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.penelopec.penelopemobileapi.shared.core.exception.InfrastructureException;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,8 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -38,7 +41,14 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
         ObjectMapper objectMapper,
         GeminiProperties properties
     ) {
-        this(restClientBuilder.baseUrl(INTERACTIONS_ENDPOINT).build(), objectMapper, properties);
+        this(client(restClientBuilder), objectMapper, properties);
+    }
+
+    private static RestClient client(RestClient.Builder builder) {
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(3));
+        factory.setReadTimeout(Duration.ofSeconds(8));
+        return builder.requestFactory(factory).baseUrl(INTERACTIONS_ENDPOINT).build();
     }
 
     GeminiPropertySearchProvider(
@@ -74,11 +84,17 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
         } catch (RestClientResponseException exception) {
             HttpStatusCode status = exception.getStatusCode();
             LOGGER.warn("Falha no serviço Gemini status={} model={}", status.value(), properties.model());
+            if (status.is5xxServerError() || status.value() == 408 || status.value() == 429) {
+                return PropertySearchFilters.defaults();
+            }
             throw new ResponseStatusException(
                 resolveProviderFailureStatus(status),
                 resolveProviderFailureMessage(status),
                 exception
             );
+        } catch (ResourceAccessException exception) {
+            LOGGER.warn("Gemini inacessível. Pesquisa sem filtros.");
+            return PropertySearchFilters.defaults();
         } catch (RestClientException exception) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_GATEWAY,
@@ -91,7 +107,7 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
     }
 
     private static HttpStatus resolveProviderFailureStatus(HttpStatusCode status) {
-        if (status.value() == 401 || status.value() == 403 || status.value() == 429) {
+        if (status.value() == 401 || status.value() == 403) {
             return HttpStatus.SERVICE_UNAVAILABLE;
         }
         return HttpStatus.BAD_GATEWAY;
@@ -100,7 +116,6 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
     private static String resolveProviderFailureMessage(HttpStatusCode status) {
         return switch (status.value()) {
             case 401, 403 -> "A credencial do serviço de IA foi rejeitada.";
-            case 429 -> "O serviço de IA atingiu o limite de utilização.";
             default -> "O serviço de IA rejeitou a solicitação.";
         };
     }
