@@ -35,8 +35,8 @@ class GeminiPropertySearchProviderTest {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 408, 429, 503, 504})
-    void shouldClearAllSearchCriteriaWhenGeminiIsUnavailable(int providerStatus) throws Exception {
+    @ValueSource(ints = {0, 400, 408, 429, 503, 504})
+    void shouldClearAllSearchCriteriaOnGeminiFallback(int providerStatus) throws Exception {
         var builder = RestClient.builder().baseUrl("http://gemini.test");
         var server = MockRestServiceServer.bindTo(builder).build();
         server.expect(method(HttpMethod.POST)).andRespond(providerStatus == 0

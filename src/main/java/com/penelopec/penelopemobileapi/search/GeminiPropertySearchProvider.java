@@ -83,10 +83,11 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
             throw exception;
         } catch (RestClientResponseException exception) {
             HttpStatusCode status = exception.getStatusCode();
-            LOGGER.warn("Falha no serviço Gemini status={} model={}", status.value(), properties.model());
-            if (status.is5xxServerError() || status.value() == 408 || status.value() == 429) {
+            if (status.is5xxServerError() || status.value() == 400 || status.value() == 408 || status.value() == 429) {
+                LOGGER.warn("Pesquisa sem filtros após falha no Gemini status={} model={}", status.value(), properties.model());
                 return PropertySearchFilters.defaults();
             }
+            LOGGER.warn("Falha no serviço Gemini status={} model={}", status.value(), properties.model());
             throw new ResponseStatusException(
                 resolveProviderFailureStatus(status),
                 resolveProviderFailureMessage(status),
