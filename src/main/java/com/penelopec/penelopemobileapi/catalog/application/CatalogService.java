@@ -78,6 +78,7 @@ public class CatalogService {
         estate.getType().name(),
         new AdvertisementResponse.AddressResponse(
           estate.getAddress().getCity(),
+          estate.getAddress().getNeighborhood(),
           estate.getAddress().getRegion(),
           estate.getAddress().getState(),
           estate.getAddress().getMunicipalityIbgeCode(),

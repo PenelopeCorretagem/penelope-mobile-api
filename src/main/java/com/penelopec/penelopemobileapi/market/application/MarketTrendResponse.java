@@ -16,6 +16,7 @@ public record MarketTrendResponse(Snapshot snapshot, Neighborhood neighborhood, 
   public record Year(
     int year,
     int sampleCount,
+    Integer guideCount,
     BigDecimal medianPriceSqm,
     Integer comparisonYear,
     BigDecimal nominalChangePct,

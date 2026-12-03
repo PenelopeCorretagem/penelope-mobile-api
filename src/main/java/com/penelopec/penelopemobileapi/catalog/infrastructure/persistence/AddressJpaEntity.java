@@ -26,6 +26,9 @@ public class AddressJpaEntity {
   @Column(name = "regiao")
   private String region;
 
+  @Column(name = "bairro", length = 120)
+  private String neighborhood;
+
   @Column(name = "uf", nullable = false, columnDefinition = "CHAR(2)")
   private String state;
 

@@ -3,6 +3,8 @@ package com.penelopec.penelopemobileapi.market.web;
 import com.penelopec.penelopemobileapi.market.application.MarketTrendResponse;
 import com.penelopec.penelopemobileapi.market.application.MarketTrendResponse.Neighborhoods;
 import com.penelopec.penelopemobileapi.market.application.MarketTrendResponse.Snapshot;
+import com.penelopec.penelopemobileapi.market.application.MarketForecastExplainer;
+import com.penelopec.penelopemobileapi.market.application.MarketForecastResponse;
 import com.penelopec.penelopemobileapi.market.infrastructure.JdbcMarketTrendReader;
 import com.penelopec.penelopemobileapi.shared.core.exception.DomainError;
 import com.penelopec.penelopemobileapi.shared.core.exception.NotFoundException;
@@ -19,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -31,9 +34,14 @@ public class MarketTrendController {
   private static final Logger LOGGER = LoggerFactory.getLogger(MarketTrendController.class);
 
   private final ObjectProvider<JdbcMarketTrendReader> readers;
+  private final MarketForecastExplainer forecastExplainer;
 
-  public MarketTrendController(ObjectProvider<JdbcMarketTrendReader> readers) {
+  public MarketTrendController(
+    ObjectProvider<JdbcMarketTrendReader> readers,
+    MarketForecastExplainer forecastExplainer
+  ) {
     this.readers = readers;
+    this.forecastExplainer = forecastExplainer;
   }
 
   @GetMapping
@@ -52,6 +60,27 @@ public class MarketTrendController {
     return reader.findSeries(snapshot(reader), normalized)
       .orElseThrow(() -> new NotFoundException(
         DomainError.of("TREND_NEIGHBORHOOD_NOT_FOUND", "Bairro sem série de ITBI disponível")));
+  }
+
+  @GetMapping("/{key}/forecast")
+  @Operation(summary = "Consulta a previsão experimental do próximo ano para um bairro")
+  public MarketForecastResponse findForecast(@PathVariable("key") String key) {
+    String normalized = normalizeKey(key);
+    return reader().findForecast(normalized)
+      .orElseThrow(() -> new NotFoundException(
+        DomainError.of("TREND_FORECAST_NOT_FOUND", "Previsão não disponível para este bairro")));
+  }
+
+  @PostMapping("/{key}/forecast/explanation")
+  @Operation(summary = "Gera uma explicação Gemini para uma previsão já calculada")
+  public MarketForecastResponse.Explanation explainForecast(@PathVariable("key") String key) {
+    String normalized = normalizeKey(key);
+    var forecast = reader().findForecast(normalized)
+      .orElseThrow(() -> new NotFoundException(
+        DomainError.of("TREND_FORECAST_NOT_FOUND", "Previsão não disponível para este bairro")));
+    return forecastExplainer.explain(forecast)
+      .map(text -> new MarketForecastResponse.Explanation("AVAILABLE", text))
+      .orElseGet(() -> new MarketForecastResponse.Explanation("UNAVAILABLE", null));
   }
 
   @ExceptionHandler({TrendUnavailable.class, DataAccessException.class})

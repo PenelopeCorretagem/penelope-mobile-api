@@ -50,6 +50,7 @@ class AdvertisementControllerTest {
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.price").value(450000))
       .andExpect(jsonPath("$.estate.id").value(10))
+      .andExpect(jsonPath("$.estate.address.neighborhood").value("Saúde"))
       .andExpect(jsonPath("$.estate.address.municipalityIbgeCode").value("3550308"))
       .andExpect(jsonPath("$.estate.educationBadge").doesNotExist())
       .andExpect(jsonPath("$.estate.healthBadges").doesNotExist())
@@ -74,7 +75,7 @@ class AdvertisementControllerTest {
         3,
         "LANCAMENTO",
         new AdvertisementResponse.AddressResponse(
-          "São Paulo", "Centro", "SP", "3550308", -23.5505, -46.6333,
+          "São Paulo", "Saúde", "Centro", "SP", "3550308", -23.5505, -46.6333,
           "GEOCODED", "ADDRESS", LocalDateTime.of(2026, 9, 10, 9, 0)
         ),
         Set.of(new AdvertisementResponse.MediaResponse(1L, "https://images.example.com/aurora.jpg", "Imagem")),
