@@ -78,7 +78,10 @@ public class PropertySearchInterpretationService {
 
         validateCatalogValue(filters.city(), request.cities(), "cidade");
         validateCatalogValue(filters.region(), request.regions(), "região");
-        validateCatalogValue(filters.type(), request.propertyTypes(), "tipo de anúncio");
+        // TODOS representa ausência de filtro, mesmo em catálogos que só enviam tipos concretos.
+        if (!"TODOS".equals(filters.type())) {
+            validateCatalogValue(filters.type(), request.propertyTypes(), "tipo de anúncio");
+        }
 
         String type = filters.type() == null ? "TODOS" : filters.type();
         if (!ALLOWED_TYPES.contains(type)) {

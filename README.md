@@ -41,6 +41,13 @@ O app reconhece a fala no dispositivo/navegador e envia apenas a transcrição t
 filtros retornados podem ser revisados e são aplicados localmente aos anúncios carregados
 pela API.
 
+Quando há falha de conexão, timeout ou o Gemini responde com HTTP 400, 408, 429 ou 5xx,
+essa rota devolve HTTP 200 com termo vazio, tipo `TODOS`, ordenação `distance`
+e os demais filtros nulos. O app deve substituir os filtros anteriores pelos
+recebidos para mostrar todos os anúncios ativos. A chamada ao Gemini usa até
+3 segundos para conectar e 8 segundos de espera pela leitura. Uma transcrição
+vazia enviada pelo app continua recebendo HTTP 400 na validação da API.
+
 A chamada ao Gemini usa `store: false`. A chave permanece exclusivamente no backend, nunca
 no app ou no bundle público.
 
