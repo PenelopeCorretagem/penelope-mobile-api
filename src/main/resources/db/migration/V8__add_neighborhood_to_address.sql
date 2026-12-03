@@ -1,0 +1,1 @@
+ALTER TABLE endereco ADD COLUMN bairro VARCHAR(120);

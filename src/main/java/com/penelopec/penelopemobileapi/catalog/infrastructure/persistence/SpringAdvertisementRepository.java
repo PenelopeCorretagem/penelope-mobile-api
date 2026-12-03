@@ -26,6 +26,8 @@ public interface SpringAdvertisementRepository extends JpaRepository<Advertiseme
 
   boolean existsByIdAndActiveTrue(Long id);
 
+  boolean existsByEstateIdAndActiveTrue(Long estateId);
+
   @EntityGraph(attributePaths = {"estate", "estate.address"})
   @Query("""
     select advertisement from AdvertisementJpaEntity advertisement

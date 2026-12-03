@@ -2,6 +2,10 @@ package com.penelopec.penelopemobileapi.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,18 +13,51 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.response.MockRestResponseCreators;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 @DisplayName("Provedor Gemini para pesquisa de imóveis")
 class GeminiPropertySearchProviderTest {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 400, 408, 429, 504})
+    void shouldClearAllSearchCriteriaOnGeminiFallback(int providerStatus) throws Exception {
+        var builder = RestClient.builder().baseUrl("http://gemini.test");
+        var server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(method(HttpMethod.POST)).andRespond(providerStatus == 0
+            ? MockRestResponseCreators.withException(new SocketTimeoutException())
+            : MockRestResponseCreators.withStatus(HttpStatus.valueOf(providerStatus)));
+        var provider = new GeminiPropertySearchProvider(builder.build(), OBJECT_MAPPER,
+            new GeminiProperties("test-key", "test-model"));
+        var service = new PropertySearchInterpretationService(provider);
+        var request = new PropertySearchInterpretationRequest("Casa em São Paulo até 500 mil",
+            List.of("São Paulo"), List.of("Centro"), List.of("DISPONIVEL"));
+
+        MockMvcBuilders.standaloneSetup(new PropertySearchController(service)).build()
+            .perform(post("/v1/property-search/interpret").contentType(MediaType.APPLICATION_JSON)
+                .content(OBJECT_MAPPER.writeValueAsBytes(request)))
+            .andExpect(status().isOk())
+            .andExpect(content().json("""
+                {"searchTerm":"","city":null,"region":null,"type":"TODOS",
+                 "minBedrooms":null,"maxPrice":null,"sortOrder":"distance"}
+                """));
+        server.verify();
+    }
 
     @Test
     @DisplayName("Deve enviar a solicitação sem armazená-la e ler os filtros estruturados")
