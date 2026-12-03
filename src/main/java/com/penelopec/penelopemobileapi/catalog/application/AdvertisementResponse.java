@@ -38,6 +38,7 @@ public record AdvertisementResponse(
 
   public record AddressResponse(
     String city,
+    String neighborhood,
     String region,
     String uf,
     String municipalityIbgeCode,

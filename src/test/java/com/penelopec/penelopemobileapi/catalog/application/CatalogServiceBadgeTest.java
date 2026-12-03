@@ -80,6 +80,7 @@ class CatalogServiceBadgeTest {
     when(estate.getId()).thenReturn(42L);
     when(estate.getType()).thenReturn(EstateType.LANCAMENTO);
     when(estate.getAddress()).thenReturn(address);
+    when(address.getNeighborhood()).thenReturn("Saúde");
     when(estate.getMedia()).thenReturn(Set.of());
     when(estate.getAmenities()).thenReturn(Set.of());
     return advertisement;

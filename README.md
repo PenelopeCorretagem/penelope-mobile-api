@@ -10,6 +10,7 @@ autenticação, anúncios, favoritos, notificações, perfil e interpretação d
 - Gestão de perfil e favoritos autenticados.
 - Caixa de entrada de notificações do usuário.
 - Interpretação opcional de pesquisas imobiliárias com Gemini.
+- Previsões experimentais de mercado e explicações opcionais com Gemini.
 - Actuator e documentação OpenAPI.
 - Perfil `dev` configurado para banco H2 em memória; as migrações Flyway definem o schema.
 
@@ -21,6 +22,8 @@ Rotas de negócio usam o contexto `/api`, por exemplo:
 - `GET /api/v1/users/me/favorites`, `PUT` e `DELETE /api/v1/users/me/favorites/{advertisementId}`
 - `GET /api/v1/users/me/notifications`
 - `GET /api/v1/market-trends/neighborhoods` e `GET /api/v1/market-trends/neighborhoods/{key}`
+- `GET /api/v1/market-trends/neighborhoods/{key}/forecast`
+- `POST /api/v1/market-trends/neighborhoods/{key}/forecast/explanation`
 - `GET /api/actuator/health`
 - `GET /api/swagger-ui/index.html`
 
@@ -46,19 +49,19 @@ no app ou no bundle público.
 Configure `TRENDS_ENABLED=true`, `TRENDS_DB_URL`, `TRENDS_DB_USER` e
 `TRENDS_DB_PASSWORD` para ler o MySQL do projeto `penelope-data-intelligence`.
 No host, a URL padrão do Compose do ETL é `jdbc:mysql://localhost:3307/penelope_etl`.
-O usuário da API precisa de `SELECT` em `itbi_trend_run` e `itbi_neighborhood_year`.
-No projeto Python, aplique a migration Alembic `0012` ou superior e execute
-`calculate-itbi-trends` antes de consultar a API.
+O usuário da API precisa de `SELECT` nas tabelas de série e previsão:
+`itbi_trend_run`, `itbi_neighborhood_year`, `itbi_forecast_run` e
+`itbi_neighborhood_forecast`. No projeto Python, aplique as migrations Alembic
+até `0014`, execute `calculate-itbi-trends` e depois
+`calculate-itbi-forecast` antes de consultar as rotas de previsão.
 
 As duas rotas usam `Authorization: Bearer <token>`. Use a primeira para buscar
 `neighborhoods` com `key` e `name`. Passe a chave para a segunda rota. Por
 exemplo, `GET /api/v1/market-trends/neighborhoods/TATUAPE`. Ambas retornam
 `snapshot` com ID, versão da regra, intervalo e corte dos pagamentos. A API
-prioriza a regra ampliada `itbi-apartments-v2` e aceita `itbi-apartments-v1`
-quando não há execução v2 com variação anual disponível. Dentro de cada regra,
-prioriza o ano inicial mais antigo, ano final mais recente, maior corte de
-pagamentos e maior ID. Os bairros são lidos da execução escolhida; o frontend
-deve preencher seu seletor a partir da lista retornada.
+prioriza a regra ampliada v2, seguida pelo piloto v1 e pelo recorte v3.
+Dentro de cada versão, seleciona o ano mais recente com variação disponível,
+depois a série mais longa, o corte de pagamentos e o ID.
 
 A consulta de bairro retorna `neighborhood` e `years`, em ordem crescente
 por ano. Cada ano traz `sampleCount`, `medianPriceSqm` em reais por m²
@@ -66,16 +69,31 @@ cadastrado, `comparisonYear`, `nominalChangePct`, `status` e
 `comparisonStatus`. Quando faltar amostra ou cobertura, preserve os valores
 `null` e os estados de disponibilidade ao montar a tela.
 
+Após a migration ETL `0014` e o recálculo da série, cada ano também inclui
+`guideCount`: guias aceitas na carga para o bairro e ano da transação, dentro
+do corte de pagamentos do snapshot. Essa contagem não equivale à amostra de
+preços (`sampleCount`) nem necessariamente a vendas únicas; `null` indica que
+o dado não está disponível, não que houve zero guias.
+
+A rota `GET .../{key}/forecast` retorna a última previsão persistida para o bairro no snapshot selecionado, a variação
+nominal estimada, a mediana projetada, a amostra, o sinal experimental, a versão
+do modelo e as métricas retrospectivas do backtest sobre o histórico revisado. A rota `POST .../{key}/forecast/explanation`
+usa Gemini apenas para explicar esses fatos; não recalcula nem altera a previsão.
+Ela retorna `UNAVAILABLE` quando a chave ou o provedor não estiverem disponíveis,
+sem afetar a rota numérica. A chamada usa `store: false`.
+
 - `400 INVALID_TREND_NEIGHBORHOOD` para uma chave inválida.
 - `403` quando a API rejeitar a autenticação da requisição.
 - `404 TREND_NEIGHBORHOOD_NOT_FOUND` para um bairro sem série na execução selecionada.
 - `503 MARKET_TRENDS_UNAVAILABLE` quando a leitura estiver desabilitada, faltar uma execução com comparação ou falhar a consulta ao MySQL.
+- `404 TREND_FORECAST_NOT_FOUND` quando ainda não houver previsão persistida para o bairro.
 
 ## Requisitos
 
 - JDK 21.
 - Maven 3.9 ou superior.
 - Chave Gemini para habilitar interpretação real; o restante da API funciona sem ela.
+- A chave Gemini também habilita explicações; previsões numéricas continuam disponíveis sem ela.
 
 ## Configuração local
 
@@ -88,7 +106,7 @@ Copy-Item .env.example .env
 Configure os valores necessários:
 
 - `GEMINI_API_KEY`: chave Gemini; mantenha-a local e não a compartilhe.
-- `GEMINI_MODEL`: modelo de interpretação; o padrão é `gemini-3.6-flash`.
+- `GEMINI_MODEL`: modelo de interpretação e explicação; o padrão é `gemini-3.5-flash-lite`.
 - `SERVER_PORT`: porta HTTP da API unificada; padrão `8080`.
 - `JWT_API_KEY`: segredo para assinatura JWT. Configure um valor aleatório forte antes de
   usar os fluxos autenticados.
@@ -190,33 +208,3 @@ atualização de dependências Maven e GitHub Actions.
 - `src/main/java/.../shared`: componentes compartilhados da API.
 - `src/main/resources/db/migration`: migrações Flyway.
 - `src/test`: testes automatizados.
-
-## Insígnias (notas 0 a 10)
-
-`GET /api/v1/estates/{estateId}/badges` (autenticado) retorna sempre as sete
-insígnias, em ordem fixa: `EDUCATION`, `HEALTH_PRIMARY_CARE`,
-`HEALTH_GENERAL_HOSPITAL`, `GREEN_PARK_NEARBY`, `TRANSPORT_BUS_NEARBY`,
-`TRANSPORT_RAIL_NEARBY` e `SAFETY_OCCURRENCES`. As notas são `score / 10`
-com uma casa decimal (79 → 7,9) e são calculadas pelo projeto
-`penelope-data-intelligence` para `empreendimento.id`; a API só lê o banco
-analítico em modo somente leitura. Imóvel inexistente ou inativo retorna 404.
-
-Cada item traz `type`, `label`, `score` (0-10, ou `null`), `granted`, `status`
-(`CALCULATED` ou `UNAVAILABLE`), `reason` (`NOT_CALCULATED`, `NO_COORDINATES`,
-`OUT_OF_COVERAGE`, `LOW_PRECISION`, `SOURCE_ERROR`, `DISABLED`...),
-`explanation` em pt-BR e `evidence` com score bruto, fonte, execução, datas e
-medidas. `granted` é independente da nota. Um resultado binário legado sem
-nota mantém `CALCULATED`, com `reason=SCORE_PENDING`. Segurança é identificada
-como histórica, com ano e cobertura das coordenadas.
-
-O mobile lê `estate.id` no detalhe do anúncio e consulta esta rota com o token.
-O detalhe preserva `estate.educationBadge` e `estate.healthBadges` para
-consumidores anteriores; o score legado de educação continua 0–100. A
-listagem não carrega insígnias. Veja o [contrato OpenAPI](docs/openapi-insignias.yaml).
-
-No projeto Python, aplique a migration `0011` e recalcule as categorias antes
-de habilitar a leitura. Configure `BADGES_ENABLED=true`, `BADGES_DB_URL`, `BADGES_DB_USER` e
-`BADGES_DB_PASSWORD`. No MySQL local do projeto Python, a URL para a API
-executada no host é `jdbc:mysql://localhost:3307/penelope_etl`. Com a
-integração desligada, todas as insígnias retornam `UNAVAILABLE/DISABLED`.
-Veja também `../penelope-data-intelligence/docs/fluxo-completo-insignia-educacao.md`.
