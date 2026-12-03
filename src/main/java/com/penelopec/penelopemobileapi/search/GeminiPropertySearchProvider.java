@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -63,8 +64,9 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
         try {
             String responseBody = restClient.post()
                 .uri("")
+                .contentType(MediaType.APPLICATION_JSON)
                 .header("x-goog-api-key", properties.apiKey())
-                .body(objectMapper.writeValueAsString(createRequest(request)))
+                .body(createRequest(request))
                 .retrieve()
                 .body(String.class);
 
@@ -91,7 +93,7 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
     }
 
     private static HttpStatus resolveProviderFailureStatus(HttpStatusCode status) {
-        if (status.value() == 401 || status.value() == 403 || status.value() == 429) {
+        if (status.value() == 401 || status.value() == 403 || status.value() == 429 || status.value() == 503) {
             return HttpStatus.SERVICE_UNAVAILABLE;
         }
         return HttpStatus.BAD_GATEWAY;
@@ -101,6 +103,7 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
         return switch (status.value()) {
             case 401, 403 -> "A credencial do serviço de IA foi rejeitada.";
             case 429 -> "O serviço de IA atingiu o limite de utilização.";
+            case 503 -> "A pesquisa com IA está temporariamente indisponível devido à alta demanda. Tente novamente em alguns instantes.";
             default -> "O serviço de IA rejeitou a solicitação.";
         };
     }

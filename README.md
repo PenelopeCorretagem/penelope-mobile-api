@@ -27,8 +27,7 @@ Rotas de negócio usam o contexto `/api`, por exemplo:
 
 `POST /api/v1/property-search/interpret` recebe a transcrição da fala e os catálogos de
 cidade, região e tipo de anúncio enviados pelo app, e retorna filtros estruturados. A rota
-é pública porque não acessa dados pessoais nem anúncios; a resposta segue o envelope de
-erros padrão da API.
+exige um JWT válido de usuário autenticado; a resposta segue o envelope de erros padrão da API.
 
 A interpretação não consulta nem retorna imóveis. Cidade, região e tipo ficam limitados aos
 valores do catálogo informado. Dormitórios significam mínimo, preço significa máximo em
@@ -110,7 +109,8 @@ java -jar target\penelope-mobile-api-1.0-SNAPSHOT.jar
 
 A API usa a porta configurada em `SERVER_PORT` (padrão `8080`) e o contexto `/api`. Não há
 um segundo servidor ou JAR para a pesquisa por IA. Sem `GEMINI_API_KEY`, a API inicia
-normalmente e somente a interpretação responde HTTP 503.
+normalmente e a interpretação responde HTTP 503. Indisponibilidade temporária ou alta
+demanda do Gemini também retorna 503 com uma mensagem para tentar novamente mais tarde.
 
 ### Verificar e chamar os endpoints
 
@@ -127,11 +127,13 @@ $body = @{
   regions = @("Centro")
   propertyTypes = @("TODOS", "LANCAMENTO", "DISPONIVEL", "EM_OBRAS")
 } | ConvertTo-Json
+$token = "<JWT_DO_USUARIO>"
 
 Invoke-RestMethod `
   -Uri "http://localhost:8080/api/v1/property-search/interpret" `
   -Method Post `
   -ContentType "application/json" `
+  -Headers @{ Authorization = "Bearer $token" } `
   -Body $body
 ```
 

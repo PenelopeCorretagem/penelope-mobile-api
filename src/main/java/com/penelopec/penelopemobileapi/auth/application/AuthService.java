@@ -7,11 +7,14 @@ import com.penelopec.penelopemobileapi.auth.domain.PasswordResetNotifier;
 import com.penelopec.penelopemobileapi.auth.domain.TokenIdentity;
 import com.penelopec.penelopemobileapi.auth.domain.TokenService;
 import com.penelopec.penelopemobileapi.auth.domain.User;
+import com.penelopec.penelopemobileapi.auth.domain.UserRegisteredEvent;
 import com.penelopec.penelopemobileapi.auth.domain.UserRepository;
 import com.penelopec.penelopemobileapi.shared.core.exception.BusinessException;
 import com.penelopec.penelopemobileapi.shared.core.exception.ValidationException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -27,6 +30,7 @@ public class AuthService {
   private final PasswordResetNotifier notifier;
   private final Clock clock;
   private final SecureRandom secureRandom = new SecureRandom();
+  private final ApplicationEventPublisher eventPublisher;
 
   public LoginResponse login(LoginRequest request) {
     User user = users.findByEmail(request.email())
@@ -40,6 +44,7 @@ public class AuthService {
     return new LoginResponse(token, user.getId(), user.getAccessLevel().name());
   }
 
+  @Transactional
   public RegisterResponse register(RegisterRequest request) {
     String email = request.email().trim();
     if (users.findByEmail(email).isPresent()) {
@@ -49,6 +54,10 @@ public class AuthService {
     User user = User.restore(null, request.name().trim(), email, request.birthDate(),
       passwords.encode(request.password()), AccessLevel.CLIENTE, null, null);
     User savedUser = users.save(user);
+
+    eventPublisher.publishEvent(new UserRegisteredEvent(this, savedUser.getId(),
+      savedUser.getName(), savedUser.getEmail()));
+
     return new RegisterResponse(savedUser.getId(), savedUser.getName(), savedUser.getEmail(),
       savedUser.getBirthDate(), savedUser.getAccessLevel().name());
   }

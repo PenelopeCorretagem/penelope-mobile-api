@@ -8,4 +8,5 @@ public interface SpringFavoriteRepository extends JpaRepository<FavoriteJpaEntit
   List<FavoriteJpaEntity> findAllByUserIdOrderByCreatedAtDesc(Long userId);
   boolean existsByUserIdAndAdvertisementId(Long userId, Long advertisementId);
   long deleteByUserIdAndAdvertisementId(Long userId, Long advertisementId);
+  List<FavoriteJpaEntity> findAll();
 }

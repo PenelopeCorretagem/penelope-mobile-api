@@ -33,13 +33,37 @@ app:
       - /swagger-ui/**
       - /v3/api-docs/**
       - /v1/auth/**
-      - /v1/property-search/**
   frontend:
-    url: ${APP_FRONTEND_URL:http://localhost:3000}
+    url: ${APP_FRONTEND_URL:http://localhost:3001}
   ai-search:
     gemini:
       api-key: ${GEMINI_API_KEY:}
       model: ${GEMINI_MODEL:gemini-3.6-flash}
+  deeplink:
+    scheme: ${APP_DEEPLINK_SCHEME:penelope}
+    advertisement-path: ${APP_DEEPLINK_ADVERTISEMENT_PATH:imoveis/detalhes-imovel}
+  notification:
+    expo:
+      access-token: ${EXPO_ACCESS_TOKEN:}
+      batch-size: ${APP_NOTIFICATION_EXPO_BATCH_SIZE:100}
+      connect-timeout-ms: ${APP_NOTIFICATION_EXPO_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${APP_NOTIFICATION_EXPO_READ_TIMEOUT_MS:10000}
+      max-retries: ${APP_NOTIFICATION_EXPO_MAX_RETRIES:3}
+    scheduling:
+      shedlock:
+        enabled: ${APP_SCHEDULING_SHEDLOCK_ENABLED:true}
+      new-property:
+        cron: ${APP_NOTIFICATION_NEW_PROPERTY_CRON:"0 */30 * * * *"}
+        max-per-user-per-day: ${APP_NOTIFICATION_NEW_PROPERTY_MAX_PER_USER_PER_DAY:2}
+      suggestion:
+        cron: ${APP_NOTIFICATION_SUGGESTION_CRON:"0 0 10 * * *"}
+        zone: ${APP_NOTIFICATION_SUGGESTION_ZONE:America/Sao_Paulo}
+        interval-days: ${APP_NOTIFICATION_SUGGESTION_INTERVAL_DAYS:3}
+        min-favorites: ${APP_NOTIFICATION_SUGGESTION_MIN_FAVORITES:1}
+      receipts:
+        cron: ${APP_NOTIFICATION_RECEIPTS_CRON:"0 */15 * * * *"}
+        zone: ${APP_NOTIFICATION_RECEIPTS_ZONE:America/Sao_Paulo}
+        lookback-minutes: ${APP_NOTIFICATION_RECEIPTS_LOOKBACK_MINUTES:20}
 
 management:
   endpoints:

@@ -26,10 +26,12 @@ class GeminiPropertySearchProviderTest {
     @DisplayName("Deve enviar a solicitação sem armazená-la e ler os filtros estruturados")
     void shouldSendStatelessRequestAndParseFilters() throws IOException {
         AtomicReference<String> requestBody = new AtomicReference<>();
+        AtomicReference<String> requestContentType = new AtomicReference<>();
         AtomicReference<String> receivedApiKey = new AtomicReference<>();
         HttpServer mockGemini = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         mockGemini.createContext("/v1beta/interactions", exchange -> {
             requestBody.set(new String(exchange.getRequestBody().readAllBytes()));
+            requestContentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
             receivedApiKey.set(exchange.getRequestHeaders().getFirst("x-goog-api-key"));
             byte[] response = """
                 {"interaction":{"output_text":"{\\"searchTerm\\":\\"apartamento\\",\\"minBedrooms\\":2,\\"maxPrice\\":500000}"}}
@@ -61,6 +63,7 @@ class GeminiPropertySearchProviderTest {
             assertThat(result.minBedrooms()).isEqualTo(2);
             assertThat(result.maxPrice()).isEqualByComparingTo(new BigDecimal("500000"));
             assertThat(receivedApiKey.get()).isEqualTo("test-api-key");
+            assertThat(requestContentType.get()).isEqualTo("application/json");
             assertThat(sentRequest.path("store").asBoolean()).isFalse();
             assertThat(sentRequest.path("model").asText()).isEqualTo("gemini-3.6-flash");
             assertThat(sentRequest.path("response_format").path("mime_type").asText())
@@ -111,6 +114,50 @@ class GeminiPropertySearchProviderTest {
 
             assertThat(result.searchTerm()).isEqualTo("casa");
             assertThat(result.minBedrooms()).isEqualTo(3);
+        } finally {
+            mockGemini.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("Deve retornar indisponibilidade temporária quando o Gemini está sob alta demanda")
+    void shouldMapProviderOverloadToServiceUnavailable() throws IOException {
+        HttpServer mockGemini = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockGemini.createContext("/v1beta/interactions", exchange -> {
+            byte[] response = """
+                {"error":{"message":"The model is currently experiencing high demand.","code":"service_unavailable"}}
+                """.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(503, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        mockGemini.start();
+
+        try {
+            GeminiPropertySearchProvider provider = new GeminiPropertySearchProvider(
+                RestClient.builder()
+                    .baseUrl("http://127.0.0.1:" + mockGemini.getAddress().getPort() + "/v1beta/interactions")
+                    .build(),
+                OBJECT_MAPPER,
+                new GeminiProperties("test-api-key", "gemini-3.6-flash")
+            );
+
+            assertThatThrownBy(() -> provider.interpret(new PropertySearchInterpretationRequest(
+                "casa",
+                List.of(),
+                List.of(),
+                List.of("TODOS")
+            )))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(exception -> {
+                    ResponseStatusException statusException = (ResponseStatusException) exception;
+                    assertThat(statusException.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(statusException.getReason()).isEqualTo(
+                        "A pesquisa com IA está temporariamente indisponível devido à alta demanda. " +
+                            "Tente novamente em alguns instantes."
+                    );
+                });
         } finally {
             mockGemini.stop(0);
         }

@@ -22,6 +22,8 @@ public class SecurityConfiguration {
     HttpSecurity http,
     SecurityProperties securityProperties,
     BearerTokenAuthenticationFilter bearerTokenAuthenticationFilter) throws Exception {
+    String[] publicPaths = securityProperties.publicPaths().toArray(String[]::new);
+    System.out.println("Public paths configured: " + java.util.Arrays.toString(publicPaths));
     return http
       .cors(Customizer.withDefaults())
       // A API é stateless e autentica por token Bearer, sem cookies de sessão sujeitos a CSRF.
@@ -29,7 +31,10 @@ public class SecurityConfiguration {
       .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
       .authorizeHttpRequests(authorize -> authorize
         .requestMatchers(HttpMethod.GET, "/v1/advertisements", "/v1/advertisements/**").permitAll()
-        .requestMatchers(securityProperties.publicPaths().toArray(String[]::new)).permitAll()
+        .requestMatchers("/api/auth/**", "/v1/auth/**").permitAll()
+        .requestMatchers("/api/actuator/**").permitAll()
+        .requestMatchers("/v1/property-search/**").authenticated()
+        .requestMatchers(publicPaths).permitAll()
         .anyRequest().authenticated()
       )
       .addFilterBefore(bearerTokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

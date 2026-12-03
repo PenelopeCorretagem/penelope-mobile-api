@@ -23,7 +23,7 @@ public interface SpringUserNotificationRepository extends JpaRepository<UserNoti
   @Query("""
     update UserNotificationJpaEntity userNotification
     set userNotification.readAt = coalesce(userNotification.readAt, :readAt)
-    where userNotification.id = :notificationId
+    where userNotification.notification.id = :notificationId
       and userNotification.userId = :userId
       and userNotification.deletedAt is null
     """)
@@ -36,7 +36,7 @@ public interface SpringUserNotificationRepository extends JpaRepository<UserNoti
   @Query("""
     update UserNotificationJpaEntity userNotification
     set userNotification.deletedAt = coalesce(userNotification.deletedAt, :deletedAt)
-    where userNotification.id = :notificationId
+    where userNotification.notification.id = :notificationId
       and userNotification.userId = :userId
     """)
   int markAsDeleted(
