@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.Optional;
 
 public class JdbcMarketTrendReader implements AutoCloseable {
-  private static final String RULE_VERSION = "itbi-apartments-v2";
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
   private final HikariDataSource source;
@@ -34,17 +33,21 @@ public class JdbcMarketTrendReader implements AutoCloseable {
     return jdbc.query("""
       SELECT r.id, r.rule_version, r.start_year, r.through_year, r.payment_cutoff
       FROM itbi_trend_run r
-      WHERE r.rule_version = ?
-        AND EXISTS (
-          SELECT 1 FROM itbi_neighborhood_year n
-          WHERE n.trend_run_id = r.id AND n.nominal_change_pct IS NOT NULL
-        )
-      ORDER BY r.start_year ASC, r.through_year DESC, r.payment_cutoff DESC, r.id DESC
+      JOIN (
+        SELECT trend_run_id, MAX(transaction_year) AS last_year
+        FROM itbi_neighborhood_year
+        WHERE nominal_change_pct IS NOT NULL
+        GROUP BY trend_run_id
+      ) eligible ON eligible.trend_run_id = r.id
+      WHERE r.rule_version IN ('itbi-apartments-v2', 'itbi-apartments-v1', 'itbi-apartments-v3')
+      ORDER BY CASE r.rule_version WHEN 'itbi-apartments-v2' THEN 0
+                                   WHEN 'itbi-apartments-v1' THEN 1 ELSE 2 END,
+               eligible.last_year DESC, r.start_year ASC, r.payment_cutoff DESC, r.id DESC
       LIMIT 1
       """, (row, index) -> new Snapshot(
       row.getLong("id"), row.getString("rule_version"), row.getInt("start_year"),
       row.getInt("through_year"), row.getString("payment_cutoff")
-    ), RULE_VERSION).stream().findFirst();
+    )).stream().findFirst();
   }
 
   public List<Neighborhood> findNeighborhoods(Snapshot snapshot) {
@@ -83,6 +86,10 @@ public class JdbcMarketTrendReader implements AutoCloseable {
   }
 
   public Optional<MarketForecastResponse> findForecast(String key) {
+    return findSnapshot().flatMap(snapshot -> findForecast(snapshot.id(), key));
+  }
+
+  private Optional<MarketForecastResponse> findForecast(long trendRunId, String key) {
     return jdbc.query("""
       SELECT f.forecast_run_id, t.id AS trend_run_id, t.rule_version, t.start_year,
              t.through_year AS trend_through_year, t.payment_cutoff,
@@ -93,7 +100,7 @@ public class JdbcMarketTrendReader implements AutoCloseable {
       FROM itbi_neighborhood_forecast f
       JOIN itbi_forecast_run r ON r.id = f.forecast_run_id
       JOIN itbi_trend_run t ON t.id = r.trend_run_id
-      WHERE t.rule_version = ? AND f.neighborhood_key = ?
+      WHERE t.id = ? AND f.neighborhood_key = ?
       ORDER BY r.id DESC
       LIMIT 1
       """, (row, index) -> {
@@ -119,7 +126,7 @@ public class JdbcMarketTrendReader implements AutoCloseable {
         row.getBigDecimal("predicted_median_price_sqm"),
         row.getString("recommendation_signal"), metrics
       );
-    }, RULE_VERSION, key).stream().findFirst();
+    }, trendRunId, key).stream().findFirst();
   }
 
   @Override

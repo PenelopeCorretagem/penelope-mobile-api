@@ -152,6 +152,11 @@ class MarketTrendControllerTest {
       INSERT INTO itbi_trend_run VALUES (1, 'itbi-apartments-v2', 2017, 2025, '2026-09')
       """);
     jdbc.update("""
+      INSERT INTO itbi_neighborhood_year
+        (trend_run_id, neighborhood_key, transaction_year, nominal_change_pct)
+      VALUES (1, 'TATUAPE', 2025, 2.5)
+      """);
+    jdbc.update("""
       INSERT INTO itbi_forecast_run VALUES
         (11, 1, 'itbi-ridge-panel-v1', 2025, 2026,
          '{"model":{"mean_absolute_error":1.2},"persistence":null,"zero_change":null}')
@@ -180,6 +185,34 @@ class MarketTrendControllerTest {
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.status").value("UNAVAILABLE"))
       .andExpect(jsonPath("$.text").value(nullValue()));
+  }
+
+  @Test
+  void keepsLegacyHistoryAndDoesNotAttachAnOlderSnapshotsForecast() throws Exception {
+    jdbc.update("""
+      INSERT INTO itbi_trend_run VALUES
+        (1, 'itbi-apartments-v1', 2010, 2025, '2026-09'),
+        (2, 'itbi-apartments-v2', 2010, 2024, '2025-09'),
+        (3, 'itbi-apartments-v2', 2018, 2025, '2026-09')
+      """);
+    jdbc.update("""
+      INSERT INTO itbi_neighborhood_year
+        (trend_run_id, neighborhood_key, neighborhood, transaction_year, nominal_change_pct)
+      VALUES (1, 'MOEMA', 'Moema', 2025, 1.0)
+      """);
+    mvc.perform(get(URL)).andExpect(jsonPath("$.snapshot.id").value(1));
+    jdbc.update("""
+      INSERT INTO itbi_neighborhood_year
+        (trend_run_id, neighborhood_key, neighborhood, transaction_year, nominal_change_pct)
+      VALUES (2, 'MOEMA', 'Moema', 2024, 1.0), (3, 'MOEMA', 'Moema', 2025, 1.0)
+      """);
+    jdbc.update("INSERT INTO itbi_forecast_run (id, trend_run_id) VALUES (11, 2)");
+    jdbc.update("""
+      INSERT INTO itbi_neighborhood_forecast (forecast_run_id, neighborhood_key)
+      VALUES (11, 'MOEMA')
+      """);
+    mvc.perform(get(URL)).andExpect(jsonPath("$.snapshot.id").value(3));
+    mvc.perform(get(URL + "/MOEMA/forecast")).andExpect(status().isNotFound());
   }
 
   @Test

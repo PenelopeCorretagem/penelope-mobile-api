@@ -52,15 +52,16 @@ No host, a URL padrão do Compose do ETL é `jdbc:mysql://localhost:3307/penelop
 O usuário da API precisa de `SELECT` nas tabelas de série e previsão:
 `itbi_trend_run`, `itbi_neighborhood_year`, `itbi_forecast_run` e
 `itbi_neighborhood_forecast`. No projeto Python, aplique as migrations Alembic
-`0012` e `0013`, execute `calculate-itbi-trends` e depois
+até `0014`, execute `calculate-itbi-trends` e depois
 `calculate-itbi-forecast` antes de consultar as rotas de previsão.
 
 As duas rotas usam `Authorization: Bearer <token>`. Use a primeira para buscar
 `neighborhoods` com `key` e `name`. Passe a chave para a segunda rota. Por
 exemplo, `GET /api/v1/market-trends/neighborhoods/TATUAPE`. Ambas retornam
 `snapshot` com ID, versão da regra, intervalo e corte dos pagamentos. A API
-usa a regra `itbi-apartments-v2` e prioriza o histórico mais longo a partir
-do ano inicial mais antigo, com desempate pelo corte dos pagamentos e ID.
+prioriza a regra ampliada v2, seguida pelo piloto v1 e pelo recorte v3.
+Dentro de cada versão, seleciona o ano mais recente com variação disponível,
+depois a série mais longa, o corte de pagamentos e o ID.
 
 A consulta de bairro retorna `neighborhood` e `years`, em ordem crescente
 por ano. Cada ano traz `sampleCount`, `medianPriceSqm` em reais por m²
@@ -74,9 +75,9 @@ do corte de pagamentos do snapshot. Essa contagem não equivale à amostra de
 preços (`sampleCount`) nem necessariamente a vendas únicas; `null` indica que
 o dado não está disponível, não que houve zero guias.
 
-A rota `GET .../{key}/forecast` retorna a última previsão persistida, a variação
+A rota `GET .../{key}/forecast` retorna a última previsão persistida para o bairro no snapshot selecionado, a variação
 nominal estimada, a mediana projetada, a amostra, o sinal experimental, a versão
-do modelo e as métricas do backtest. A rota `POST .../{key}/forecast/explanation`
+do modelo e as métricas retrospectivas do backtest sobre o histórico revisado. A rota `POST .../{key}/forecast/explanation`
 usa Gemini apenas para explicar esses fatos; não recalcula nem altera a previsão.
 Ela retorna `UNAVAILABLE` quando a chave ou o provedor não estiverem disponíveis,
 sem afetar a rota numérica. A chamada usa `store: false`.
