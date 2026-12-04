@@ -1,11 +1,9 @@
-ALTER TABLE notificacao
-  ADD COLUMN tipo ENUM('WELCOME', 'NEW_PROPERTY', 'SUGGESTION') NOT NULL DEFAULT 'WELCOME' AFTER mensagem,
-  ADD COLUMN advertisement_id BIGINT NULL AFTER tipo,
-  ADD COLUMN deep_link VARCHAR(512) NULL AFTER advertisement_id;
+ALTER TABLE notificacao ADD COLUMN tipo VARCHAR(32) NOT NULL DEFAULT 'WELCOME';
+ALTER TABLE notificacao ADD COLUMN advertisement_id BIGINT NULL;
+ALTER TABLE notificacao ADD COLUMN deep_link VARCHAR(512) NULL;
 
-ALTER TABLE usuario_notificacao
-  ADD COLUMN push_status ENUM('PENDING', 'SENT', 'FAILED', 'SKIPPED') NOT NULL DEFAULT 'PENDING' AFTER excluida_em,
-  ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER push_status;
+ALTER TABLE usuario_notificacao ADD COLUMN push_status VARCHAR(16) NOT NULL DEFAULT 'PENDING';
+ALTER TABLE usuario_notificacao ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
 CREATE INDEX idx_usuario_notificacao_user_created ON usuario_notificacao(usuario_id, created_at);
 CREATE INDEX idx_usuario_notificacao_push_status ON usuario_notificacao(push_status);
