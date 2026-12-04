@@ -539,7 +539,6 @@ app:
       new-property:
         cron: "0 */30 * * * *"
         zone: "America/Sao_Paulo"
-        max-per-user-per-day: 2
       suggestion:
         cron: "0 0 10 * * *"
         zone: "America/Sao_Paulo"

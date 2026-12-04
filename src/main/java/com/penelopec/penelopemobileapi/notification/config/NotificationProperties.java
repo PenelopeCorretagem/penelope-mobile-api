@@ -61,11 +61,8 @@ public class NotificationProperties {
 
     public static class NewProperty {
       private String cron = "0 */30 * * * *";
-      private int maxPerUserPerDay = 2;
       public String getCron() { return cron; }
       public void setCron(String cron) { this.cron = cron; }
-      public int getMaxPerUserPerDay() { return maxPerUserPerDay; }
-      public void setMaxPerUserPerDay(int maxPerUserPerDay) { this.maxPerUserPerDay = maxPerUserPerDay; }
     }
 
     public static class Suggestion {

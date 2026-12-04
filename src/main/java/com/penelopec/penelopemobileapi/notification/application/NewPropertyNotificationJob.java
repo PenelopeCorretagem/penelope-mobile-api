@@ -25,6 +25,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -61,13 +63,12 @@ public class NewPropertyNotificationJob {
       }
 
       Map<Long, Set<String>> userFavoriteCities = getUserFavoriteCities();
-      Map<Long, List<Long>> userSentToday = getUserSentToday();
+      Map<Long, Set<Long>> userNotifiedToday = getUserNotifiedToday();
 
-      int maxPerUserPerDay = properties.getScheduling().getNewProperty().getMaxPerUserPerDay();
       int sentCount = 0;
 
       for (AdvertisementJpaEntity property : newProperties) {
-        List<Long> targetUsers = selectTargetUsers(property, userFavoriteCities, userSentToday, maxPerUserPerDay);
+        List<Long> targetUsers = selectTargetUsers(property, userFavoriteCities, userNotifiedToday);
         if (targetUsers.isEmpty()) {
           continue;
         }
@@ -102,7 +103,7 @@ public class NewPropertyNotificationJob {
           }
 
           sentCount++;
-          userSentToday.computeIfAbsent(userId, k -> new ArrayList<>()).add(property.getId());
+          userNotifiedToday.computeIfAbsent(userId, k -> new HashSet<>()).add(property.getId());
         }
       }
 
@@ -123,21 +124,27 @@ public class NewPropertyNotificationJob {
       ));
   }
 
-  private Map<Long, List<Long>> getUserSentToday() {
+  private Map<Long, Set<Long>> getUserNotifiedToday() {
     LocalDate today = Instant.now().atZone(ZoneId.of("America/Sao_Paulo")).toLocalDate();
     Instant startOfDay = today.atStartOfDay(ZoneId.of("America/Sao_Paulo")).toInstant();
-    return notifications.findByUserIdAndTypeAndCreatedAtAfter(null, NotificationType.NEW_PROPERTY, startOfDay)
-      .stream()
-      .collect(Collectors.groupingBy(
-        n -> n.getUserId(),
-        Collectors.mapping(Notification::getAdvertisementId, Collectors.toList())
-      ));
+    Map<Long, Set<Long>> notificationsByUser = new HashMap<>();
+    for (Notification notification : notifications.findByTypeAndCreatedAtAfter(NotificationType.NEW_PROPERTY, startOfDay)) {
+      Long advertisementId = notification.getAdvertisementId();
+      if (advertisementId == null) {
+        continue;
+      }
+
+      notificationsByUser.computeIfAbsent(
+        notification.getUserId(),
+        userId -> new HashSet<>()
+      ).add(advertisementId);
+    }
+    return notificationsByUser;
   }
 
   private List<Long> selectTargetUsers(AdvertisementJpaEntity property,
                                        Map<Long, Set<String>> userFavoriteCities,
-                                       Map<Long, List<Long>> userSentToday,
-                                       int maxPerUserPerDay) {
+                                       Map<Long, Set<Long>> userNotifiedToday) {
     String propertyCity = property.getEstate().getAddress().getCity();
 
     List<Long> usersWithFavoritesInCity = userFavoriteCities.entrySet().stream()
@@ -151,8 +158,8 @@ public class NewPropertyNotificationJob {
 
     return candidates.stream()
       .filter(userId -> {
-        List<Long> sent = userSentToday.getOrDefault(userId, List.of());
-        return sent.size() < maxPerUserPerDay && !sent.contains(property.getId());
+        Set<Long> notifiedAdvertisements = userNotifiedToday.get(userId);
+        return notifiedAdvertisements == null || !notifiedAdvertisements.contains(property.getId());
       })
       .limit(1000)
       .toList();

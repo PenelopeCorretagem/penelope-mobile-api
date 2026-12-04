@@ -46,7 +46,6 @@ app:
       new-property:
         cron: "0 * * * * ?"
         lock-at-least-for: "PT30S"
-        max-per-user-per-day: 2
       suggestion:
         cron: "0 */2 * * * ?"
         lock-at-least-for: "PT30S"
