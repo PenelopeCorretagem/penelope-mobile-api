@@ -30,9 +30,6 @@ app:
   security:
     token:
       secret: ${JWT_API_KEY:dev-secret-key-change-in-production}
-    public-paths:
-      - "/api/auth/**"
-      - "/api/actuator/**"
   notification:
     expo:
       access-token: ${EXPO_ACCESS_TOKEN:}
