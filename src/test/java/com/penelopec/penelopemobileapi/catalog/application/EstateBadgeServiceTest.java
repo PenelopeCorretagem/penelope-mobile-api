@@ -48,7 +48,7 @@ class EstateBadgeServiceTest {
     assertThat(response.badges()).extracting(BadgeResponse::type).containsExactlyElementsOf(ORDER);
     BadgeResponse education = response.badges().getFirst();
     assertThat(education.status()).isEqualTo("CALCULATED");
-    assertThat(education.score()).isEqualByComparingTo("8.3");
+    assertThat(education.score()).isEqualByComparingTo("9");
     assertThat(education.explanation()).isEqualTo("5 escolas em até 1 km; a mais próxima fica a 450 m.");
     assertThat(education.evidence()).containsEntry("schoolsWithinRadius", 5);
     BadgeResponse safety = response.badges().getLast();
@@ -65,14 +65,35 @@ class EstateBadgeServiceTest {
     estateExists();
     when(reader.findByEstateId(42L)).thenReturn(List.of(
       record("GREEN_PARK_NEARBY", null, "NO_COORDINATES", Map.of()),
-      record("TRANSPORT_BUS_NEARBY", "0.0", "CALCULATED", Map.of())));
+      record("TRANSPORT_BUS_NEARBY", "6.0", "CALCULATED", Map.of())));
 
     List<BadgeResponse> badges = service.findByEstateId(42L).badges();
 
     assertThat(badges.get(3).status()).isEqualTo("UNAVAILABLE");
     assertThat(badges.get(3).reason()).isEqualTo("NO_COORDINATES");
     assertThat(badges.get(4).status()).isEqualTo("CALCULATED");
-    assertThat(badges.get(4).score()).isEqualByComparingTo("0");
+    assertThat(badges.get(4).reason()).isNull();
+    assertThat(badges.get(4).score()).isEqualByComparingTo("6");
+  }
+
+  @Test
+  void marksScoresBelowSixUnavailableBeforeRoundingUp() {
+    estateExists();
+    when(reader.findByEstateId(42L)).thenReturn(List.of(
+      record("EDUCATION", "5.9", "CALCULATED", Map.of()),
+      record("TRANSPORT_BUS_NEARBY", "0", "CALCULATED", Map.of()),
+      record("GREEN_PARK_NEARBY", "6", "CALCULATED", Map.of())));
+
+    List<BadgeResponse> badges = service.findByEstateId(42L).badges();
+
+    assertThat(badges.get(0).status()).isEqualTo("UNAVAILABLE");
+    assertThat(badges.get(0).reason()).isEqualTo("BELOW_MINIMUM_SCORE");
+    assertThat(badges.get(0).score()).isNull();
+    assertThat(badges.get(0).granted()).isFalse();
+    assertThat(badges.get(4).status()).isEqualTo("UNAVAILABLE");
+    assertThat(badges.get(4).score()).isNull();
+    assertThat(badges.get(3).status()).isEqualTo("CALCULATED");
+    assertThat(badges.get(3).score()).isEqualByComparingTo("6");
   }
 
   @Test
@@ -107,9 +128,9 @@ class EstateBadgeServiceTest {
   void preservesIndependentTransportAndHealthGrantRegardlessOfGrade() {
     estateExists();
     when(reader.findByEstateId(42L)).thenReturn(List.of(
-      record("TRANSPORT_BUS_NEARBY", "3.5", "CALCULATED", Map.of("nearest_meters", 250)),
-      record("TRANSPORT_RAIL_NEARBY", "0.0", "CALCULATED", Map.of()),
-      record("HEALTH_PRIMARY_CARE", "2.0", "CALCULATED", Map.of("facility_count_within_radius", 1))));
+      record("TRANSPORT_BUS_NEARBY", "6.5", "CALCULATED", Map.of("nearest_meters", 250)),
+      record("TRANSPORT_RAIL_NEARBY", "6.2", "CALCULATED", Map.of()),
+      record("HEALTH_PRIMARY_CARE", "6.0", "CALCULATED", Map.of("facility_count_within_radius", 1))));
     List<BadgeResponse> badges = service.findByEstateId(42L).badges();
     assertThat(badges.get(1).granted()).isTrue();
     assertThat(badges.get(4).granted()).isTrue();

@@ -49,7 +49,7 @@ class JdbcBadgeReaderTest {
     assertThat(result).extracting(BadgeRecord::type)
       .containsExactlyInAnyOrder("TRANSPORT_BUS_NEARBY", "GREEN_PARK_NEARBY");
     BadgeRecord transport = result.stream().filter(item -> item.type().equals("TRANSPORT_BUS_NEARBY")).findFirst().orElseThrow();
-    assertThat(transport.score10()).isEqualByComparingTo("7");
+    assertThat(transport.score10()).isEqualByComparingTo("6.8");
     assertThat(transport.granted()).isTrue();
     assertThat(transport.evidence()).containsEntry("source_records_within_radius", 4);
     assertThat(transport.sourceRunId()).isEqualTo(6L);
@@ -64,7 +64,7 @@ class JdbcBadgeReaderTest {
       + "(42,'EDUCATION',1,TRUE,'CALCULATED',3000,'education-v1','{}',CURRENT_TIMESTAMP,79,7)");
     BadgeRecord result = reader.findByEstateId(42L).getFirst();
     assertThat(result.score100()).isEqualByComparingTo("79");
-    assertThat(result.score10()).isEqualByComparingTo("8");
+    assertThat(result.score10()).isEqualByComparingTo("7.9");
     assertThat(result.sourceRunId()).isEqualTo(7L);
   }
 }

@@ -10,6 +10,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +24,8 @@ import java.util.stream.Collectors;
 public class EstateBadgeService {
   private static final Logger LOGGER = LoggerFactory.getLogger(EstateBadgeService.class);
   static final int SCALE_MAX = 10;
+  private static final BigDecimal MINIMUM_SCORE = BigDecimal.valueOf(6);
+  private static final BigDecimal MAXIMUM_SCORE = BigDecimal.TEN;
   private static final Set<String> CALCULATED_STATUSES = Set.of("CALCULATED", "MEASURED");
 
   private record Definition(String type, String label, Map<String, String> evidenceKeys) {
@@ -93,10 +97,19 @@ public class EstateBadgeService {
         evidenceOf(definition, record));
     }
     Map<String, Object> evidence = evidenceOf(definition, record);
+    if (record.score10() != null && record.score10().compareTo(MINIMUM_SCORE) < 0) {
+      return new BadgeResponse(definition.type(), definition.label(), null, false,
+        "UNAVAILABLE", "BELOW_MINIMUM_SCORE",
+        BadgeExplanation.unavailable(definition.label(), "BELOW_MINIMUM_SCORE"), evidence);
+    }
     return new BadgeResponse(
-      definition.type(), definition.label(), record.score10(), record.granted(),
+      definition.type(), definition.label(), displayScore(record.score10()), record.granted(),
       "CALCULATED", record.score10() == null ? "SCORE_PENDING" : null,
       BadgeExplanation.of(definition.type(), record, evidence), evidence);
+  }
+
+  private static BigDecimal displayScore(BigDecimal score) {
+    return score == null ? null : score.setScale(0, RoundingMode.CEILING).min(MAXIMUM_SCORE);
   }
 
   private BadgeResponse unavailable(Definition definition, String reason) {
