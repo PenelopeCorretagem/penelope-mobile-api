@@ -36,6 +36,7 @@ final class BadgeExplanation {
       case "SOURCE_ERROR" -> "Não foi possível consultar a nota de " + label.toLowerCase() + " agora.";
       case "DISABLED" -> "As notas do entorno estão desativadas neste ambiente.";
       case "INCOMPLETE_PERIOD" -> "O ano da base de registros está incompleto; nota indisponível.";
+      case "BELOW_MINIMUM_SCORE" -> "Nota inferior a 6/10; esta avaliação está indisponível.";
       case "LOW_SOURCE_COVERAGE", "NO_GEOLOCATED_SOURCE", "NO_ELIGIBLE_SOURCE", "NO_CATEGORY_DATA" ->
         "A fonte não contém dados geolocalizados suficientes para esta avaliação.";
       default -> "A nota de " + label.toLowerCase() + " ainda não foi calculada para este imóvel.";
