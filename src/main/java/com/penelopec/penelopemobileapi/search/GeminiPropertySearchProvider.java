@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -73,8 +74,9 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
         try {
             String responseBody = restClient.post()
                 .uri("")
+                .contentType(MediaType.APPLICATION_JSON)
                 .header("x-goog-api-key", properties.apiKey())
-                .body(objectMapper.writeValueAsString(createRequest(request)))
+                .body(createRequest(request))
                 .retrieve()
                 .body(String.class);
 
@@ -83,7 +85,10 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
             throw exception;
         } catch (RestClientResponseException exception) {
             HttpStatusCode status = exception.getStatusCode();
-            if (status.is5xxServerError() || status.value() == 400 || status.value() == 408 || status.value() == 429) {
+            if ((status.is5xxServerError() && status.value() != 503)
+                || status.value() == 400
+                || status.value() == 408
+                || status.value() == 429) {
                 LOGGER.warn("Pesquisa sem filtros após falha no Gemini status={} model={}", status.value(), properties.model());
                 return PropertySearchFilters.defaults();
             }
@@ -108,7 +113,7 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
     }
 
     private static HttpStatus resolveProviderFailureStatus(HttpStatusCode status) {
-        if (status.value() == 401 || status.value() == 403) {
+        if (status.value() == 401 || status.value() == 403 || status.value() == 429 || status.value() == 503) {
             return HttpStatus.SERVICE_UNAVAILABLE;
         }
         return HttpStatus.BAD_GATEWAY;
@@ -117,6 +122,8 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
     private static String resolveProviderFailureMessage(HttpStatusCode status) {
         return switch (status.value()) {
             case 401, 403 -> "A credencial do serviço de IA foi rejeitada.";
+            case 429 -> "O serviço de IA atingiu o limite de utilização.";
+            case 503 -> "A pesquisa com IA está temporariamente indisponível devido à alta demanda. Tente novamente em alguns instantes.";
             default -> "O serviço de IA rejeitou a solicitação.";
         };
     }

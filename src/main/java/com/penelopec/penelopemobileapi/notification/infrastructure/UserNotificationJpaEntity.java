@@ -1,6 +1,10 @@
 package com.penelopec.penelopemobileapi.notification.infrastructure;
 
+import com.penelopec.penelopemobileapi.shared.persistence.AuditableEntity;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -11,7 +15,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import jakarta.persistence.Column;
+import lombok.Setter;
 
 import java.time.Instant;
 
@@ -24,8 +28,9 @@ import java.time.Instant;
     )
 )
 @Getter
+@Setter
 @NoArgsConstructor
-public class UserNotificationJpaEntity {
+public class UserNotificationJpaEntity extends AuditableEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -43,4 +48,23 @@ public class UserNotificationJpaEntity {
 
     @Column(name = "excluida_em")
     private Instant deletedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "push_status", nullable = false, length = 16)
+    private PushStatus pushStatus = PushStatus.PENDING;
+
+    @Column(name = "push_ticket_id", length = 128)
+    private String pushTicketId;
+
+    public enum PushStatus {
+        PENDING, SENT, FAILED, SKIPPED
+    }
+
+    public String getPushTicketId() {
+        return pushTicketId;
+    }
+
+    public void setPushTicketId(String pushTicketId) {
+        this.pushTicketId = pushTicketId;
+    }
 }
