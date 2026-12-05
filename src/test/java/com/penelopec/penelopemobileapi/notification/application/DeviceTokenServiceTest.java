@@ -6,10 +6,6 @@ import com.penelopec.penelopemobileapi.auth.domain.User;
 import com.penelopec.penelopemobileapi.auth.domain.UserRepository;
 import com.penelopec.penelopemobileapi.notification.domain.DeviceToken;
 import com.penelopec.penelopemobileapi.notification.domain.DeviceTokenRepository;
-import com.penelopec.penelopemobileapi.notification.domain.Notification;
-import com.penelopec.penelopemobileapi.notification.domain.NotificationRepository;
-import com.penelopec.penelopemobileapi.notification.domain.NotificationType;
-import com.penelopec.penelopemobileapi.notification.domain.PushStatus;
 import com.penelopec.penelopemobileapi.shared.core.exception.NotFoundException;
 import com.penelopec.penelopemobileapi.shared.core.exception.ValidationException;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,7 +31,7 @@ class DeviceTokenServiceTest {
 
   private final UserRepository users = mock(UserRepository.class);
   private final DeviceTokenRepository deviceTokens = mock(DeviceTokenRepository.class);
-  private final NotificationRepository notifications = mock(NotificationRepository.class);
+  private final NotificationService notificationService = mock(NotificationService.class);
 
   private DeviceTokenService service;
 
@@ -43,7 +39,7 @@ class DeviceTokenServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new DeviceTokenService(users, deviceTokens, notifications, FIXED_CLOCK);
+    service = new DeviceTokenService(users, deviceTokens, notificationService, FIXED_CLOCK);
     testUser = User.restore(1L, "Ana", "ana@penelope.com", null, "password", AccessLevel.CLIENTE, null, null);
   }
 
@@ -52,11 +48,11 @@ class DeviceTokenServiceTest {
     when(users.findByEmail("ana@penelope.com")).thenReturn(Optional.of(testUser));
     when(deviceTokens.findByExpoPushToken("token123")).thenReturn(Optional.empty());
     when(deviceTokens.save(any())).thenAnswer(inv -> inv.getArgument(0));
-    when(notifications.findPendingPushByUserId(1L)).thenReturn(List.of());
 
     service.registerToken("ana@penelope.com", "token123", "ios");
 
     verify(deviceTokens).save(any(DeviceToken.class));
+    verify(notificationService).sendPendingPushNotifications(1L);
   }
 
   @Test
@@ -65,12 +61,12 @@ class DeviceTokenServiceTest {
     DeviceToken existingToken = DeviceToken.restore(1L, 999L, "token123", DeviceToken.Platform.IOS, true, CURRENT_TIME, CURRENT_TIME);
     when(deviceTokens.findByExpoPushToken("token123")).thenReturn(Optional.of(existingToken));
     when(deviceTokens.save(any())).thenAnswer(inv -> inv.getArgument(0));
-    when(notifications.findPendingPushByUserId(1L)).thenReturn(List.of());
 
     service.registerToken("ana@penelope.com", "token123", "ios");
 
     verify(deviceTokens).deleteByExpoPushToken("token123");
     verify(deviceTokens).save(any(DeviceToken.class));
+    verify(notificationService).sendPendingPushNotifications(1L);
   }
 
   @Test
@@ -79,11 +75,11 @@ class DeviceTokenServiceTest {
     DeviceToken existingToken = DeviceToken.restore(1L, 1L, "token123", DeviceToken.Platform.IOS, false, CURRENT_TIME, CURRENT_TIME);
     when(deviceTokens.findByExpoPushToken("token123")).thenReturn(Optional.of(existingToken));
     when(deviceTokens.save(any())).thenAnswer(inv -> inv.getArgument(0));
-    when(notifications.findPendingPushByUserId(1L)).thenReturn(List.of());
 
     service.registerToken("ana@penelope.com", "token123", "ios");
 
     verify(deviceTokens).save(any(DeviceToken.class));
+    verify(notificationService).sendPendingPushNotifications(1L);
   }
 
   @Test

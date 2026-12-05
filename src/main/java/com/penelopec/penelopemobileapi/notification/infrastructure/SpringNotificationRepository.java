@@ -72,13 +72,26 @@ public interface SpringNotificationRepository extends JpaRepository<UserNotifica
   @Query("""
     select userNotification from UserNotificationJpaEntity userNotification
     join fetch userNotification.notification
-    where userNotification.deletedAt is null
-      and userNotification.notification.type = :type
+    where userNotification.notification.type = :type
       and userNotification.createdAt > :since
     """)
   List<UserNotificationJpaEntity> findByTypeAndCreatedAtAfter(
     @Param("type") NotificationJpaEntity.Type type,
     @Param("since") Instant since);
+
+  @Query("""
+    select distinct userNotification from UserNotificationJpaEntity userNotification
+    join fetch userNotification.notification notification
+    left join notification.advertisementIds notifiedAdvertisementId
+    where notification.type = :type
+      and (
+        notifiedAdvertisementId in :advertisementIds
+        or notification.advertisementId in :advertisementIds
+      )
+    """)
+  List<UserNotificationJpaEntity> findByTypeAndAdvertisementIds(
+    @Param("type") NotificationJpaEntity.Type type,
+    @Param("advertisementIds") List<Long> advertisementIds);
 
   @Query("""
     select userNotification from UserNotificationJpaEntity userNotification
@@ -95,7 +108,8 @@ public interface SpringNotificationRepository extends JpaRepository<UserNotifica
     join userNotification.notification notification
     where notification.id = :notificationId
       and userNotification.userId = :userId
-      and userNotification.deletedAt is null
     """)
-  Optional<UserNotificationJpaEntity> findByNotificationIdAndUserId(@Param("notificationId") Long notificationId, @Param("userId") Long userId);
+  Optional<UserNotificationJpaEntity> findForUpdateByNotificationIdAndUserId(
+    @Param("notificationId") Long notificationId,
+    @Param("userId") Long userId);
 }

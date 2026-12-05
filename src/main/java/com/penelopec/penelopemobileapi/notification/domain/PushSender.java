@@ -21,6 +21,8 @@ public interface PushSender {
     Long notificationId,
     NotificationType type,
     Long advertisementId,
+    List<Long> advertisementIds,
+    int advertisementCount,
     String url
   ) {}
 

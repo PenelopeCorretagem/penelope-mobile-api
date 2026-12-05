@@ -94,6 +94,18 @@ public class JpaNotificationRepository implements NotificationRepository {
   }
 
   @Override
+  public List<Notification> findByTypeAndAdvertisementIds(NotificationType type, List<Long> advertisementIds) {
+    NotificationJpaEntity.Type jpaType = switch (type) {
+      case WELCOME -> NotificationJpaEntity.Type.WELCOME;
+      case NEW_PROPERTY -> NotificationJpaEntity.Type.NEW_PROPERTY;
+      case SUGGESTION -> NotificationJpaEntity.Type.SUGGESTION;
+    };
+    return springRepository.findByTypeAndAdvertisementIds(jpaType, advertisementIds).stream()
+      .map(mapper::toDomain)
+      .toList();
+  }
+
+  @Override
   public Notification save(Notification notification) {
     if (notification.getId() == null) {
       NotificationJpaEntity notificationEntity = mapper.toNotificationEntity(notification);
@@ -104,10 +116,13 @@ public class JpaNotificationRepository implements NotificationRepository {
 
       return mapper.toDomain(userNotificationEntity);
     } else {
-      return springRepository.findByNotificationIdAndUserId(notification.getId(), notification.getUserId())
+      return springRepository.findForUpdateByNotificationIdAndUserId(notification.getId(), notification.getUserId())
         .map(existing -> {
-          existing.setReadAt(notification.getReadAt());
+          if (notification.getReadAt() != null) {
+            existing.setReadAt(notification.getReadAt());
+          }
           existing.setPushStatus(mapPushStatus(notification.getPushStatus()));
+          existing.setPushTicketId(notification.getPushTicketId());
           return mapper.toDomain(springRepository.save(existing));
         })
         .orElseThrow(() -> new IllegalArgumentException("Notification not found: " + notification.getId()));

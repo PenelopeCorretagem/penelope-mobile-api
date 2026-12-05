@@ -134,6 +134,10 @@ public class ExpoPushSender implements PushSender {
     if (message.data().advertisementId() != null) {
       data.put("advertisementId", message.data().advertisementId());
     }
+    if (!message.data().advertisementIds().isEmpty()) {
+      data.put("advertisementIds", message.data().advertisementIds());
+    }
+    data.put("advertisementCount", message.data().advertisementCount());
     if (message.data().url() != null) {
       data.put("url", message.data().url());
     }

@@ -1,17 +1,13 @@
 package com.penelopec.penelopemobileapi.notification.application;
 
 import com.penelopec.penelopemobileapi.catalog.infrastructure.persistence.AdvertisementJpaEntity;
+import com.penelopec.penelopemobileapi.catalog.infrastructure.persistence.EstateType;
 import com.penelopec.penelopemobileapi.catalog.infrastructure.persistence.SpringAdvertisementRepository;
 import com.penelopec.penelopemobileapi.favorite.infrastructure.FavoriteJpaEntity;
 import com.penelopec.penelopemobileapi.favorite.infrastructure.SpringFavoriteRepository;
-import com.penelopec.penelopemobileapi.notification.config.DeepLinkProperties;
-import com.penelopec.penelopemobileapi.notification.config.NotificationProperties;
-import com.penelopec.penelopemobileapi.notification.domain.DeviceTokenRepository;
 import com.penelopec.penelopemobileapi.notification.domain.Notification;
-import com.penelopec.penelopemobileapi.notification.domain.NotificationPreferenceRepository;
 import com.penelopec.penelopemobileapi.notification.domain.NotificationRepository;
 import com.penelopec.penelopemobileapi.notification.domain.NotificationType;
-import com.penelopec.penelopemobileapi.notification.domain.PushStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -21,10 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -40,21 +34,18 @@ public class NewPropertyNotificationJob {
   private final SpringAdvertisementRepository advertisements;
   private final SpringFavoriteRepository favorites;
   private final NotificationRepository notifications;
-  private final DeviceTokenRepository deviceTokens;
-  private final NotificationPreferenceRepository preferences;
   private final NotificationService notificationService;
-  private final DeepLinkProperties deepLinkProperties;
-  private final NotificationProperties properties;
   private final Clock clock;
 
-  @Scheduled(cron = "${app.notification.scheduling.new-property.cron:0 */30 * * * *}", zone = "${app.notification.scheduling.new-property.zone:America/Sao_Paulo}")
-  @SchedulerLock(name = "newPropertyNotificationJob", lockAtMostFor = "PT25M", lockAtLeastFor = "${app.notification.scheduling.new-property.lock-at-least-for:PT5M}")
+  @Scheduled(cron = "${app.notification.scheduling.new-property.cron:0 * * * * ?}", zone = "${app.notification.scheduling.new-property.zone:America/Sao_Paulo}")
+  @SchedulerLock(name = "newPropertyNotificationJob", lockAtMostFor = "PT25M", lockAtLeastFor = "${app.notification.scheduling.new-property.lock-at-least-for:PT30S}")
   @Transactional
   public void sendNewPropertyNotifications() {
     log.info("Starting new property notification job");
     try {
       Instant now = clock.instant();
-      LocalDateTime yesterday = LocalDateTime.ofInstant(now.minusSeconds(24 * 60 * 60), ZoneId.of("America/Sao_Paulo"));
+      Instant notificationCutoff = now.minusSeconds(24 * 60 * 60);
+      LocalDateTime yesterday = LocalDateTime.ofInstant(notificationCutoff, ZoneId.of("America/Sao_Paulo"));
 
       List<AdvertisementJpaEntity> newProperties = advertisements.findByActiveTrueAndCreatedAtAfter(yesterday);
       if (newProperties.isEmpty()) {
@@ -62,106 +53,97 @@ public class NewPropertyNotificationJob {
         return;
       }
 
-      Map<Long, Set<String>> userFavoriteCities = getUserFavoriteCities();
-      Map<Long, Set<Long>> userNotifiedToday = getUserNotifiedToday();
+      Map<Long, Set<FavoriteCriteria>> userFavorites = getUserFavoriteCriteria();
+      List<Long> candidateAdvertisementIds = newProperties.stream()
+        .map(AdvertisementJpaEntity::getId)
+        .toList();
+      Map<Long, Set<Long>> userNotified = getUserNotified(candidateAdvertisementIds);
 
-      int sentCount = 0;
+      Map<Long, Set<Long>> propertiesByUser = new HashMap<>();
 
       for (AdvertisementJpaEntity property : newProperties) {
-        List<Long> targetUsers = selectTargetUsers(property, userFavoriteCities, userNotifiedToday);
+        List<Long> targetUsers = selectTargetUsers(property, userFavorites, userNotified);
         if (targetUsers.isEmpty()) {
           continue;
         }
 
         for (Long userId : targetUsers) {
-          // Check user preferences
-          var prefs = preferences.findByUserId(userId).orElse(null);
-          if (prefs == null || !prefs.isNewPropertiesEnabled()) {
-            continue;
-          }
-
-          // Check if user has active device token to determine push status
-          boolean hasToken = !deviceTokens.findActiveByUserId(userId).isEmpty();
-          PushStatus pushStatus = hasToken ? PushStatus.PENDING : PushStatus.SKIPPED;
-
-          String title = "Novo imóvel em " + property.getEstate().getAddress().getCity() + "!";
-          String deepLink = deepLinkProperties.buildAdvertisementDeepLink(property.getId());
-
-          Notification notification = Notification.createNewProperty(
-            userId,
-            "Novo imóvel disponível! 🏠",
-            title,
-            property.getId(),
-            deepLink,
-            pushStatus,
-            clock.instant()
-          );
-          notifications.save(notification);
-
-          if (pushStatus == PushStatus.PENDING) {
-            notificationService.sendPushAsync(notification);
-          }
-
-          sentCount++;
-          userNotifiedToday.computeIfAbsent(userId, k -> new HashSet<>()).add(property.getId());
+          propertiesByUser.computeIfAbsent(userId, ignored -> new HashSet<>()).add(property.getId());
         }
       }
 
-      log.info("New property notification job completed. Sent {} notifications", sentCount);
+      int createdCount = 0;
+      for (Map.Entry<Long, Set<Long>> userProperties : propertiesByUser.entrySet().stream()
+        .sorted(Map.Entry.comparingByKey())
+        .toList()) {
+        List<Long> advertisementIds = userProperties.getValue().stream().sorted().toList();
+        if (notificationService.createNewPropertyNotification(userProperties.getKey(), advertisementIds)) {
+          createdCount++;
+        }
+      }
+
+      log.info("New property notification job completed. Created {} grouped notifications", createdCount);
     } catch (Exception e) {
       log.error("Error in new property notification job", e);
     }
   }
 
-  private Map<Long, Set<String>> getUserFavoriteCities() {
-    return favorites.findAll().stream()
-      .collect(Collectors.groupingBy(
-        FavoriteJpaEntity::getUserId,
-        Collectors.mapping(f -> {
-          AdvertisementJpaEntity ad = advertisements.findById(f.getAdvertisementId()).orElse(null);
-          return ad != null ? ad.getEstate().getAddress().getCity() : null;
-        }, Collectors.toSet())
-      ));
+  private Map<Long, Set<FavoriteCriteria>> getUserFavoriteCriteria() {
+    Map<Long, Set<FavoriteCriteria>> criteriaByUser = new HashMap<>();
+    for (FavoriteJpaEntity favorite : favorites.findAll()) {
+      advertisements.findById(favorite.getAdvertisementId()).ifPresent(ad -> {
+        FavoriteCriteria criteria = new FavoriteCriteria(
+          ad.getEstate().getAddress().getCity(),
+          ad.getEstate().getType()
+        );
+        criteriaByUser.computeIfAbsent(favorite.getUserId(), userId -> new HashSet<>()).add(criteria);
+      });
+    }
+    return criteriaByUser;
   }
 
-  private Map<Long, Set<Long>> getUserNotifiedToday() {
-    LocalDate today = Instant.now().atZone(ZoneId.of("America/Sao_Paulo")).toLocalDate();
-    Instant startOfDay = today.atStartOfDay(ZoneId.of("America/Sao_Paulo")).toInstant();
+  private Map<Long, Set<Long>> getUserNotified(List<Long> advertisementIds) {
     Map<Long, Set<Long>> notificationsByUser = new HashMap<>();
-    for (Notification notification : notifications.findByTypeAndCreatedAtAfter(NotificationType.NEW_PROPERTY, startOfDay)) {
-      Long advertisementId = notification.getAdvertisementId();
-      if (advertisementId == null) {
-        continue;
-      }
-
-      notificationsByUser.computeIfAbsent(
-        notification.getUserId(),
-        userId -> new HashSet<>()
-      ).add(advertisementId);
+    for (Notification notification : notifications.findByTypeAndAdvertisementIds(
+      NotificationType.NEW_PROPERTY,
+      advertisementIds
+    )) {
+      notificationsByUser.computeIfAbsent(notification.getUserId(), userId -> new HashSet<>())
+        .addAll(notification.getAdvertisementIds());
     }
     return notificationsByUser;
   }
 
   private List<Long> selectTargetUsers(AdvertisementJpaEntity property,
-                                       Map<Long, Set<String>> userFavoriteCities,
-                                       Map<Long, Set<Long>> userNotifiedToday) {
+                                       Map<Long, Set<FavoriteCriteria>> userFavorites,
+                                       Map<Long, Set<Long>> userNotified) {
     String propertyCity = property.getEstate().getAddress().getCity();
+    EstateType propertyType = property.getEstate().getType();
 
-    List<Long> usersWithFavoritesInCity = userFavoriteCities.entrySet().stream()
-      .filter(e -> e.getValue().contains(propertyCity))
+    return userFavorites.entrySet().stream()
+      .sorted(Map.Entry.comparingByKey())
+      .filter(entry -> hasCompatibleFavorite(entry.getValue(), propertyCity, propertyType))
       .map(Map.Entry::getKey)
-      .toList();
-
-    List<Long> candidates = usersWithFavoritesInCity.isEmpty()
-      ? new ArrayList<>(userFavoriteCities.keySet())
-      : usersWithFavoritesInCity;
-
-    return candidates.stream()
       .filter(userId -> {
-        Set<Long> notifiedAdvertisements = userNotifiedToday.get(userId);
+        Set<Long> notifiedAdvertisements = userNotified.get(userId);
         return notifiedAdvertisements == null || !notifiedAdvertisements.contains(property.getId());
       })
       .limit(1000)
       .toList();
   }
+
+  private boolean hasCompatibleFavorite(Set<FavoriteCriteria> favorites, String city, EstateType type) {
+    Set<EstateType> favoriteTypesInCity = favorites.stream()
+      .filter(favorite -> city.equals(favorite.city()))
+      .map(FavoriteCriteria::type)
+      .filter(java.util.Objects::nonNull)
+      .collect(Collectors.toSet());
+
+    if (favoriteTypesInCity.isEmpty()) {
+      return favorites.stream().anyMatch(favorite -> city.equals(favorite.city()));
+    }
+    return type == null || favoriteTypesInCity.contains(type);
+  }
+
+  private record FavoriteCriteria(String city, EstateType type) {}
 }

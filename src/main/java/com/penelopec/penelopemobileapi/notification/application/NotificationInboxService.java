@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -53,13 +54,22 @@ public class NotificationInboxService {
 
   private UserNotificationResponse toResponse(UserNotificationJpaEntity userNotification) {
     var notification = userNotification.getNotification();
+    List<Long> advertisementIds = new ArrayList<>(notification.getAdvertisementIds());
+    if (notification.getAdvertisementId() != null && !advertisementIds.contains(notification.getAdvertisementId())) {
+      advertisementIds.add(notification.getAdvertisementId());
+    }
+    advertisementIds = advertisementIds.stream().distinct().sorted().toList();
     return new UserNotificationResponse(
       userNotification.getId(),
       notification.getId(),
+      notification.getType().name(),
       notification.getTitle(),
       notification.getMessage(),
       notification.getCreatedAt(),
-      userNotification.getReadAt()
+      userNotification.getReadAt(),
+      notification.getAdvertisementId(),
+      advertisementIds,
+      advertisementIds.size()
     );
   }
 }
