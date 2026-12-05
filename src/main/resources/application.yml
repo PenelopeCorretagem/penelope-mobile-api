@@ -65,14 +65,14 @@ app:
       shedlock:
         enabled: ${APP_SCHEDULING_SHEDLOCK_ENABLED:true}
       new-property:
-        cron: ${APP_NOTIFICATION_NEW_PROPERTY_CRON:"0 * * * * ?"}
+        cron: '${APP_NOTIFICATION_NEW_PROPERTY_CRON:0 * * * * ?}'
       suggestion:
-        cron: ${APP_NOTIFICATION_SUGGESTION_CRON:"0 0 10 * * *"}
+        cron: '${APP_NOTIFICATION_SUGGESTION_CRON:0 0 10 * * *}'
         zone: ${APP_NOTIFICATION_SUGGESTION_ZONE:America/Sao_Paulo}
         interval-days: ${APP_NOTIFICATION_SUGGESTION_INTERVAL_DAYS:3}
         min-favorites: ${APP_NOTIFICATION_SUGGESTION_MIN_FAVORITES:1}
       receipts:
-        cron: ${APP_NOTIFICATION_RECEIPTS_CRON:"0 */15 * * * *"}
+        cron: '${APP_NOTIFICATION_RECEIPTS_CRON:0 */15 * * * *}'
         zone: ${APP_NOTIFICATION_RECEIPTS_ZONE:America/Sao_Paulo}
         lookback-minutes: ${APP_NOTIFICATION_RECEIPTS_LOOKBACK_MINUTES:20}
 
