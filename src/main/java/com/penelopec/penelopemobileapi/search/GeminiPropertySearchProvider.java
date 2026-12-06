@@ -65,10 +65,8 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
     @Override
     public PropertySearchFilters interpret(PropertySearchInterpretationRequest request) {
         if (properties.apiKey() == null || properties.apiKey().isBlank()) {
-            throw new ResponseStatusException(
-                HttpStatus.SERVICE_UNAVAILABLE,
-                "A integração com a IA não está configurada."
-            );
+            LOGGER.warn("Gemini sem chave configurada. Pesquisa sem filtros.");
+            return PropertySearchFilters.defaults();
         }
 
         try {
@@ -82,50 +80,21 @@ public class GeminiPropertySearchProvider implements PropertySearchInterpretatio
 
             return parseResponse(responseBody);
         } catch (ResponseStatusException exception) {
-            throw exception;
+            LOGGER.warn("Resposta inválida do Gemini. Pesquisa sem filtros.");
+            return PropertySearchFilters.defaults();
         } catch (RestClientResponseException exception) {
             HttpStatusCode status = exception.getStatusCode();
-            if ((status.is5xxServerError() && status.value() != 503)
-                || status.value() == 400
-                || status.value() == 408
-                || status.value() == 429) {
-                LOGGER.warn("Pesquisa sem filtros após falha no Gemini status={} model={}", status.value(), properties.model());
-                return PropertySearchFilters.defaults();
-            }
-            LOGGER.warn("Falha no serviço Gemini status={} model={}", status.value(), properties.model());
-            throw new ResponseStatusException(
-                resolveProviderFailureStatus(status),
-                resolveProviderFailureMessage(status),
-                exception
-            );
+            LOGGER.warn("Pesquisa sem filtros após falha no Gemini status={} model={}", status.value(), properties.model());
+            return PropertySearchFilters.defaults();
         } catch (ResourceAccessException exception) {
             LOGGER.warn("Gemini inacessível. Pesquisa sem filtros.");
             return PropertySearchFilters.defaults();
         } catch (RestClientException exception) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_GATEWAY,
-                "Não foi possível acessar o serviço de IA.",
-                exception
-            );
+            LOGGER.warn("Não foi possível acessar o Gemini. Pesquisa sem filtros.");
+            return PropertySearchFilters.defaults();
         } catch (JsonProcessingException exception) {
             throw new InfrastructureException("Não foi possível preparar a solicitação para a IA.", exception);
         }
-    }
-
-    private static HttpStatus resolveProviderFailureStatus(HttpStatusCode status) {
-        if (status.value() == 401 || status.value() == 403 || status.value() == 429 || status.value() == 503) {
-            return HttpStatus.SERVICE_UNAVAILABLE;
-        }
-        return HttpStatus.BAD_GATEWAY;
-    }
-
-    private static String resolveProviderFailureMessage(HttpStatusCode status) {
-        return switch (status.value()) {
-            case 401, 403 -> "A credencial do serviço de IA foi rejeitada.";
-            case 429 -> "O serviço de IA atingiu o limite de utilização.";
-            case 503 -> "A pesquisa com IA está temporariamente indisponível devido à alta demanda. Tente novamente em alguns instantes.";
-            default -> "O serviço de IA rejeitou a solicitação.";
-        };
     }
 
     private Map<String, Object> createRequest(PropertySearchInterpretationRequest request)

@@ -1,7 +1,6 @@
 package com.penelopec.penelopemobileapi.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -28,14 +27,13 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.response.MockRestResponseCreators;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.server.ResponseStatusException;
 
 @DisplayName("Provedor Gemini para pesquisa de imóveis")
 class GeminiPropertySearchProviderTest {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 400, 408, 429, 504})
+    @ValueSource(ints = {0, 400, 401, 403, 404, 408, 429, 503, 504})
     void shouldClearAllSearchCriteriaOnGeminiFallback(int providerStatus) throws Exception {
         var builder = RestClient.builder().baseUrl("http://gemini.test");
         var server = MockRestServiceServer.bindTo(builder).build();
@@ -54,7 +52,7 @@ class GeminiPropertySearchProviderTest {
             .andExpect(status().isOk())
             .andExpect(content().json("""
                 {"searchTerm":"","city":null,"region":null,"type":"TODOS",
-                 "minBedrooms":null,"maxPrice":null,"sortOrder":"distance"}
+                 "minBedrooms":null,"maxPrice":null,"sortOrder":"distance","fallback":true}
                 """));
         server.verify();
     }
@@ -97,6 +95,7 @@ class GeminiPropertySearchProviderTest {
             JsonNode sentRequest = OBJECT_MAPPER.readTree(requestBody.get());
 
             assertThat(result.searchTerm()).isEqualTo("apartamento");
+            assertThat(result.fallback()).isFalse();
             assertThat(result.minBedrooms()).isEqualTo(2);
             assertThat(result.maxPrice()).isEqualByComparingTo(new BigDecimal("500000"));
             assertThat(receivedApiKey.get()).isEqualTo("test-api-key");
@@ -157,66 +156,35 @@ class GeminiPropertySearchProviderTest {
     }
 
     @Test
-    @DisplayName("Deve retornar indisponibilidade temporária quando o Gemini está sob alta demanda")
-    void shouldMapProviderOverloadToServiceUnavailable() throws IOException {
-        HttpServer mockGemini = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        mockGemini.createContext("/v1beta/interactions", exchange -> {
-            byte[] response = """
-                {"error":{"message":"The model is currently experiencing high demand.","code":"service_unavailable"}}
-                """.getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(503, response.length);
-            exchange.getResponseBody().write(response);
-            exchange.close();
-        });
-        mockGemini.start();
+    void shouldFallbackOnInvalidProviderResponse() throws Exception {
+        var builder = RestClient.builder().baseUrl("http://gemini.test");
+        var server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(method(HttpMethod.POST))
+            .andRespond(MockRestResponseCreators.withSuccess("invalid json", MediaType.APPLICATION_JSON));
+        var provider = new GeminiPropertySearchProvider(builder.build(), OBJECT_MAPPER,
+            new GeminiProperties("test-key", "test-model"));
+        var service = new PropertySearchInterpretationService(provider);
+        var request = new PropertySearchInterpretationRequest("casa", List.of(), List.of(), List.of("TODOS"));
 
-        try {
-            GeminiPropertySearchProvider provider = new GeminiPropertySearchProvider(
-                RestClient.builder()
-                    .baseUrl("http://127.0.0.1:" + mockGemini.getAddress().getPort() + "/v1beta/interactions")
-                    .build(),
-                OBJECT_MAPPER,
-                new GeminiProperties("test-api-key", "gemini-3.6-flash")
-            );
-
-            assertThatThrownBy(() -> provider.interpret(new PropertySearchInterpretationRequest(
-                "casa",
-                List.of(),
-                List.of(),
-                List.of("TODOS")
-            )))
-                .isInstanceOf(ResponseStatusException.class)
-                .satisfies(exception -> {
-                    ResponseStatusException statusException = (ResponseStatusException) exception;
-                    assertThat(statusException.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-                    assertThat(statusException.getReason()).isEqualTo(
-                        "A pesquisa com IA está temporariamente indisponível devido à alta demanda. " +
-                            "Tente novamente em alguns instantes."
-                    );
-                });
-        } finally {
-            mockGemini.stop(0);
-        }
+        assertThat(service.interpret(request)).isEqualTo(PropertySearchFilters.defaults());
+        server.verify();
     }
 
     @Test
-    @DisplayName("Deve retornar indisponibilidade quando a chave não está configurada")
-    void shouldRejectMissingApiKey() {
-        GeminiPropertySearchProvider provider = new GeminiPropertySearchProvider(
-            RestClient.builder().build(),
-            OBJECT_MAPPER,
-            new GeminiProperties(" ", "gemini-3.6-flash")
-        );
+    void shouldFallbackWhenApiKeyIsMissing() throws Exception {
+        var provider = new GeminiPropertySearchProvider(
+            RestClient.builder().build(), OBJECT_MAPPER, new GeminiProperties(" ", "test-model"));
+        var service = new PropertySearchInterpretationService(provider);
+        var request = new PropertySearchInterpretationRequest(
+            "apartamento", List.of(), List.of(), List.of("TODOS"));
 
-        assertThatThrownBy(() -> provider.interpret(new PropertySearchInterpretationRequest(
-            "apartamento",
-            List.of(),
-            List.of(),
-            List.of("TODOS")
-        )))
-            .isInstanceOf(ResponseStatusException.class)
-            .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-            .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        MockMvcBuilders.standaloneSetup(new PropertySearchController(service)).build()
+            .perform(post("/v1/property-search/interpret").contentType(MediaType.APPLICATION_JSON)
+                .content(OBJECT_MAPPER.writeValueAsBytes(request)))
+            .andExpect(status().isOk())
+            .andExpect(content().json("""
+                {"searchTerm":"","city":null,"region":null,"type":"TODOS",
+                 "minBedrooms":null,"maxPrice":null,"sortOrder":"distance","fallback":true}
+                """));
     }
 }
