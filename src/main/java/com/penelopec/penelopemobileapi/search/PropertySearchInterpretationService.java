@@ -112,7 +112,8 @@ public class PropertySearchInterpretationService {
             type,
             minBedrooms,
             maxPrice,
-            sortOrder
+            sortOrder,
+            filters.fallback()
         );
     }
 
