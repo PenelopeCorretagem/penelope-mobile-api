@@ -361,7 +361,7 @@ All errors follow a standardized format:
 | Type | Trigger | Deep Link | Frequency |
 |------|---------|-----------|-----------|
 | `WELCOME` | User registration | None | Once per user |
-| `NEW_PROPERTY` | New property in favorite city | Yes | Every 30min, max 2/user/day |
+| `NEW_PROPERTY` | New property in favorite city | Yes | Every minute, max 2/user/day |
 | `SUGGESTION` | Daily heuristic match | Yes | Daily 10h SP time, every 3 days if ≥1 favorite |
 
 ### Push Status Values
@@ -537,7 +537,7 @@ app:
       shedlock:
         enabled: true
       new-property:
-        cron: "0 */30 * * * *"
+        cron: "0 * * * * *"
         zone: "America/Sao_Paulo"
       suggestion:
         cron: "0 0 10 * * *"
@@ -554,7 +554,7 @@ app:
 
 | Job | Cron | Zone | Description |
 |-----|------|------|-------------|
-| New Property | `0 */30 * * * *` | America/Sao_Paulo | Every 30 minutes, checks properties from last 24h |
+| New Property | `0 * * * * *` | America/Sao_Paulo | Every minute, checks properties from last 24h |
 | Suggestions | `0 0 10 * * *` | America/Sao_Paulo | Daily at 10:00 AM São Paulo time |
 | Receipts | `0 */15 * * * *` | America/Sao_Paulo | Every 15 minutes, checks Expo receipts |
 
@@ -601,7 +601,7 @@ sequenceDiagram
     participant DB
     participant Expo
 
-    Note over API: Scheduled Job (every 30min)
+    Note over API: Scheduled Job (every minute)
     API->>DB: Find new properties (last 24h)
     API->>DB: Find users with favorite cities
     API->>DB: Check user preferences & daily limit
