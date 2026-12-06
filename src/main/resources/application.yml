@@ -65,7 +65,7 @@ app:
       shedlock:
         enabled: ${APP_SCHEDULING_SHEDLOCK_ENABLED:true}
       new-property:
-        cron: '${APP_NOTIFICATION_NEW_PROPERTY_CRON:0 * * * * ?}'
+        cron: '${APP_NOTIFICATION_NEW_PROPERTY_CRON:0 */30 * * * *}'
       suggestion:
         cron: '${APP_NOTIFICATION_SUGGESTION_CRON:0 0 10 * * *}'
         zone: ${APP_NOTIFICATION_SUGGESTION_ZONE:America/Sao_Paulo}

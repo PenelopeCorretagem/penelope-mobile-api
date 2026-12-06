@@ -9,9 +9,15 @@ public record PropertySearchFilters(
     String type,
     Integer minBedrooms,
     BigDecimal maxPrice,
-    String sortOrder
+    String sortOrder,
+    boolean fallback
 ) {
+    public PropertySearchFilters(String searchTerm, String city, String region, String type,
+                                 Integer minBedrooms, BigDecimal maxPrice, String sortOrder) {
+        this(searchTerm, city, region, type, minBedrooms, maxPrice, sortOrder, false);
+    }
+
     public static PropertySearchFilters defaults() {
-        return new PropertySearchFilters("", null, null, "TODOS", null, null, "distance");
+        return new PropertySearchFilters("", null, null, "TODOS", null, null, "distance", true);
     }
 }
