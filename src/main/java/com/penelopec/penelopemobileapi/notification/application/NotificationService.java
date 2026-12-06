@@ -16,15 +16,18 @@ import com.penelopec.penelopemobileapi.notification.domain.PushStatus;
 import com.penelopec.penelopemobileapi.shared.core.collections.Page;
 import com.penelopec.penelopemobileapi.shared.core.exception.NotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +40,7 @@ public class NotificationService {
   private final PushSender pushSender;
   private final DeepLinkProperties deepLinkProperties;
   private final Clock clock;
+  private final ApplicationEventPublisher eventPublisher;
 
   @Transactional
   public void createWelcomeNotification(Long userId, String userName) {
@@ -50,44 +54,84 @@ public class NotificationService {
       pushStatus,
       clock.instant()
     );
-    notifications.save(notification);
+    Notification saved = notifications.save(notification);
 
     if (pushStatus == PushStatus.PENDING) {
-      sendPushAsync(notification);
+      requestPush(saved);
     }
   }
 
   @Transactional
-  public void createNewPropertyNotification(Long userId, Long advertisementId, String title) {
+  public boolean createNewPropertyNotification(Long userId, Long advertisementId, String title) {
+    return createNewPropertyNotification(
+      userId,
+      List.of(advertisementId),
+      "Novo imóvel disponível! 🏠",
+      title
+    );
+  }
+
+  @Transactional
+  public boolean createNewPropertyNotification(Long userId, List<Long> advertisementIds) {
+    if (advertisementIds == null || advertisementIds.isEmpty()) {
+      throw new IllegalArgumentException("At least one advertisement is required");
+    }
+
+    List<Long> uniqueAdvertisementIds = advertisementIds.stream()
+      .filter(Objects::nonNull)
+      .distinct()
+      .sorted()
+      .toList();
+    if (uniqueAdvertisementIds.isEmpty()) {
+      throw new IllegalArgumentException("At least one advertisement is required");
+    }
+
+    int count = uniqueAdvertisementIds.size();
+    String title = count == 1
+      ? "1 novo imóvel para você!"
+      : count + " novos imóveis para você!";
+    String body = count == 1
+      ? "Encontramos 1 imóvel compatível com suas preferências. Confira a novidade!"
+      : "Encontramos " + count + " imóveis compatíveis com suas preferências. Confira as novidades!";
+    return createNewPropertyNotification(userId, uniqueAdvertisementIds, title, body);
+  }
+
+  private boolean createNewPropertyNotification(
+    Long userId,
+    List<Long> advertisementIds,
+    String title,
+    String body
+  ) {
     NotificationPreference prefs = getOrCreatePreferences(userId);
     if (!prefs.isNewPropertiesEnabled()) {
-      return;
+      return false;
     }
 
     PushStatus pushStatus = prefs.isPushEnabled() ? PushStatus.PENDING : PushStatus.SKIPPED;
-    String deepLink = deepLinkProperties.buildAdvertisementDeepLink(advertisementId);
+    String deepLink = deepLinkProperties.buildAdvertisementDeepLink(advertisementIds.get(0));
 
-    Notification notification = Notification.createNewProperty(
+    Notification notification = Notification.createNewProperties(
       userId,
-      "Novo imóvel disponível! 🏠",
+      advertisementIds,
       title,
-      advertisementId,
+      body,
       deepLink,
       pushStatus,
       clock.instant()
     );
-    notifications.save(notification);
+    Notification saved = notifications.save(notification);
 
     if (pushStatus == PushStatus.PENDING) {
-      sendPushAsync(notification);
+      requestPush(saved);
     }
+    return true;
   }
 
   @Transactional
-  public void createSuggestionNotification(Long userId, Long advertisementId, String title) {
+  public boolean createSuggestionNotification(Long userId, Long advertisementId, String title) {
     NotificationPreference prefs = getOrCreatePreferences(userId);
     if (!prefs.isSuggestionsEnabled()) {
-      return;
+      return false;
     }
 
     PushStatus pushStatus = prefs.isPushEnabled() ? PushStatus.PENDING : PushStatus.SKIPPED;
@@ -95,28 +139,39 @@ public class NotificationService {
 
     Notification notification = Notification.createSuggestion(
       userId,
-      "Sugestão para você ✨",
-      "Encontramos um imóvel que combina com seu perfil: " + title,
+      "Sugestão baseada nos seus favoritos ✨",
+      "Encontramos um imóvel parecido com os que você favoritou: " + title,
       advertisementId,
       deepLink,
       pushStatus,
       clock.instant()
     );
-    notifications.save(notification);
+    Notification saved = notifications.save(notification);
 
     if (pushStatus == PushStatus.PENDING) {
-      sendPushAsync(notification);
+      requestPush(saved);
     }
+    return true;
   }
 
   @Async("notificationTaskExecutor")
-  void sendPushAsync(Notification notification) {
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public void sendPushAsync(PushRequestedEvent event) {
+    Notification notification = event.notification();
+    NotificationPreference prefs = preferences.findByUserId(notification.getUserId()).orElse(null);
+    if (prefs == null || !prefs.isPushEnabled()) {
+      notifications.save(withPushState(notification, PushStatus.SKIPPED, null));
+      return;
+    }
+
     final Long userId = notification.getUserId();
     final String title = notification.getTitle();
     final String body = notification.getBody();
     final Long notificationId = notification.getId();
     final NotificationType type = notification.getType();
     final Long advertisementId = notification.getAdvertisementId();
+    final List<Long> advertisementIds = notification.getAdvertisementIds();
     final String deepLink = notification.getDeepLink();
     final Instant createdAt = notification.getCreatedAt();
     final Instant readAt = notification.getReadAt();
@@ -135,6 +190,8 @@ public class NotificationService {
           notificationId,
           type,
           advertisementId,
+          advertisementIds,
+          advertisementIds.size(),
           deepLink
         )
       ))
@@ -142,21 +199,16 @@ public class NotificationService {
 
     final List<PushSender.PushResult> results = pushSender.sendBatch(messages);
 
-    // Build ticket-to-token mapping for receipts
-    final Map<String, String> ticketToToken = new HashMap<>();
-    for (PushSender.PushResult result : results) {
-      if (result.ticketId() != null && result.status() == PushSender.PushResult.Status.OK) {
-        ticketToToken.put(result.ticketId(), result.token());
-      }
-    }
-
-    final boolean allSent = results.stream().allMatch(r -> r.status() == PushSender.PushResult.Status.OK);
     final boolean anySent = results.stream().anyMatch(r -> r.status() == PushSender.PushResult.Status.OK);
+    final String ticketId = results.stream()
+      .filter(result -> result.status() == PushSender.PushResult.Status.OK)
+      .map(PushSender.PushResult::ticketId)
+      .filter(java.util.Objects::nonNull)
+      .findFirst()
+      .orElse(null);
+    final PushStatus newStatus = anySent ? PushStatus.SENT : PushStatus.FAILED;
 
-    final String ticketId = ticketToToken.isEmpty() ? null : ticketToToken.keySet().iterator().next();
-    final PushStatus newStatus = allSent ? PushStatus.SENT : (anySent ? PushStatus.SENT : PushStatus.FAILED);
-
-    notification = Notification.restore(
+    notifications.save(Notification.restore(
       notificationId,
       userId,
       type,
@@ -168,8 +220,20 @@ public class NotificationService {
       createdAt,
       readAt,
       ticketId
-    );
-    notifications.save(notification);
+    ));
+  }
+
+  @Transactional
+  public void sendPendingPushNotifications(Long userId) {
+    NotificationPreference prefs = getOrCreatePreferences(userId);
+    List<Notification> pending = notifications.findPendingPushByUserId(userId);
+    for (Notification notification : pending) {
+      if (prefs.isPushEnabled()) {
+        requestPush(notification);
+      } else {
+        notifications.save(withPushState(notification, PushStatus.SKIPPED, notification.getPushTicketId()));
+      }
+    }
   }
 
   @Transactional(readOnly = true)
@@ -219,7 +283,7 @@ public class NotificationService {
     }
   }
 
-  @Transactional(readOnly = true)
+  @Transactional
   public NotificationPreferenceResponse getPreferences(String email) {
     User user = findUser(email);
     NotificationPreference prefs = getOrCreatePreferences(user.getId());
@@ -232,7 +296,32 @@ public class NotificationService {
     NotificationPreference prefs = getOrCreatePreferences(user.getId());
     prefs.update(request.pushEnabled(), request.newPropertiesEnabled(), request.suggestionsEnabled(), clock.instant());
     preferences.save(prefs);
+    if (!request.pushEnabled()) {
+      notifications.findPendingPushByUserId(user.getId()).forEach(notification ->
+        notifications.save(withPushState(notification, PushStatus.SKIPPED, notification.getPushTicketId()))
+      );
+    }
     return toPreferenceResponse(prefs);
+  }
+
+  private void requestPush(Notification notification) {
+    eventPublisher.publishEvent(new PushRequestedEvent(notification));
+  }
+
+  private Notification withPushState(Notification notification, PushStatus status, String ticketId) {
+    return Notification.restore(
+      notification.getId(),
+      notification.getUserId(),
+      notification.getType(),
+      notification.getTitle(),
+      notification.getBody(),
+      notification.getAdvertisementId(),
+      notification.getDeepLink(),
+      status,
+      notification.getCreatedAt(),
+      notification.getReadAt(),
+      ticketId
+    );
   }
 
   private NotificationPreference getOrCreatePreferences(Long userId) {
@@ -255,6 +344,8 @@ public class NotificationService {
       n.getTitle(),
       n.getBody(),
       n.getAdvertisementId(),
+      n.getAdvertisementIds(),
+      n.getAdvertisementIds().size(),
       n.getDeepLink(),
       n.getPushStatus().name(),
       n.getCreatedAt(),
@@ -276,6 +367,8 @@ public class NotificationService {
     String title,
     String body,
     Long advertisementId,
+    List<Long> advertisementIds,
+    int advertisementCount,
     String deepLink,
     String pushStatus,
     Instant createdAt,
@@ -293,4 +386,6 @@ public class NotificationService {
     boolean newPropertiesEnabled,
     boolean suggestionsEnabled
   ) {}
+
+  public record PushRequestedEvent(Notification notification) {}
 }

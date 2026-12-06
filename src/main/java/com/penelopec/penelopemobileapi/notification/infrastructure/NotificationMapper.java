@@ -7,6 +7,8 @@ import com.penelopec.penelopemobileapi.notification.domain.NotificationType;
 import com.penelopec.penelopemobileapi.notification.domain.PushStatus;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashSet;
+
 @Component
 public class NotificationMapper {
 
@@ -43,13 +45,18 @@ public class NotificationMapper {
   public Notification toDomain(UserNotificationJpaEntity userNotification) {
     if (userNotification == null || userNotification.getNotification() == null) return null;
     var n = userNotification.getNotification();
-    return Notification.restore(
+    LinkedHashSet<Long> advertisementIds = new LinkedHashSet<>(n.getAdvertisementIds());
+    if (n.getAdvertisementId() != null) {
+      advertisementIds.add(n.getAdvertisementId());
+    }
+    return Notification.restoreWithAdvertisementIds(
       n.getId(),
       userNotification.getUserId(),
       mapType(n.getType()),
       n.getTitle(),
       n.getMessage(),
       n.getAdvertisementId(),
+      advertisementIds.stream().sorted().toList(),
       n.getDeepLink(),
       mapPushStatus(userNotification.getPushStatus()),
       userNotification.getCreatedAt(),
@@ -75,6 +82,7 @@ public class NotificationMapper {
     entity.setMessage(domain.getBody());
     entity.setType(mapType(domain.getType()));
     entity.setAdvertisementId(domain.getAdvertisementId());
+    entity.setAdvertisementIds(new LinkedHashSet<>(domain.getAdvertisementIds()));
     entity.setDeepLink(domain.getDeepLink());
     entity.setCreatedAt(domain.getCreatedAt());
     return entity;

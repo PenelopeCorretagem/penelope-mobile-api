@@ -60,7 +60,7 @@ public class NotificationProperties {
     }
 
     public static class NewProperty {
-      private String cron = "0 */30 * * * *";
+      private String cron = "0 * * * * ?";
       public String getCron() { return cron; }
       public void setCron(String cron) { this.cron = cron; }
     }

@@ -5,9 +5,6 @@ import com.penelopec.penelopemobileapi.auth.domain.User;
 import com.penelopec.penelopemobileapi.auth.domain.UserRepository;
 import com.penelopec.penelopemobileapi.notification.domain.DeviceToken;
 import com.penelopec.penelopemobileapi.notification.domain.DeviceTokenRepository;
-import com.penelopec.penelopemobileapi.notification.domain.Notification;
-import com.penelopec.penelopemobileapi.notification.domain.NotificationRepository;
-import com.penelopec.penelopemobileapi.notification.domain.PushStatus;
 import com.penelopec.penelopemobileapi.shared.core.exception.NotFoundException;
 import com.penelopec.penelopemobileapi.shared.core.exception.ValidationException;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +21,7 @@ public class DeviceTokenService {
 
   private final UserRepository users;
   private final DeviceTokenRepository deviceTokens;
-  private final NotificationRepository notifications;
+  private final NotificationService notificationService;
   private final Clock clock;
 
   @Transactional
@@ -39,16 +36,16 @@ public class DeviceTokenService {
         deviceTokens.deleteByExpoPushToken(expoPushToken);
         DeviceToken newToken = DeviceToken.create(user.getId(), expoPushToken, parsedPlatform, clock.instant());
         deviceTokens.save(newToken);
-        sendPendingNotifications(user.getId());
+        notificationService.sendPendingPushNotifications(user.getId());
       } else {
         existingToken.markActive(clock.instant());
         deviceTokens.save(existingToken);
-        sendPendingNotifications(user.getId());
+        notificationService.sendPendingPushNotifications(user.getId());
       }
     } else {
       DeviceToken newToken = DeviceToken.create(user.getId(), expoPushToken, parsedPlatform, clock.instant());
       deviceTokens.save(newToken);
-      sendPendingNotifications(user.getId());
+      notificationService.sendPendingPushNotifications(user.getId());
     }
   }
 
@@ -71,27 +68,6 @@ public class DeviceTokenService {
   public List<DeviceToken> getUserTokens(String email) {
     User user = findUser(email);
     return deviceTokens.findActiveByUserId(user.getId());
-  }
-
-  private void sendPendingNotifications(Long userId) {
-    List<Notification> pending = notifications.findPendingPushByUserId(userId);
-    for (Notification notification : pending) {
-      if (notification.getPushStatus() == PushStatus.PENDING) {
-        notification = Notification.restore(
-          notification.getId(),
-          notification.getUserId(),
-          notification.getType(),
-          notification.getTitle(),
-          notification.getBody(),
-          notification.getAdvertisementId(),
-          notification.getDeepLink(),
-          PushStatus.SENT,
-          notification.getCreatedAt(),
-          notification.getReadAt()
-        );
-        notifications.save(notification);
-      }
-    }
   }
 
   private User findUser(String email) {

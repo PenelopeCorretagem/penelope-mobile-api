@@ -15,6 +15,7 @@ public interface NotificationRepository {
   List<Notification> findByUserIdAndTypeAndCreatedAtAfter(Long userId, NotificationType type, Instant since);
   long countByUserIdAndTypeAndCreatedAtAfter(Long userId, NotificationType type, Instant since);
   List<Notification> findByTypeAndCreatedAtAfter(NotificationType type, Instant since);
+  List<Notification> findByTypeAndAdvertisementIds(NotificationType type, List<Long> advertisementIds);
   List<Notification> findPendingPushForReceipts(Instant since);
   Notification save(Notification notification);
 }

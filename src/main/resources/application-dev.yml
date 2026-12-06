@@ -47,7 +47,7 @@ app:
         cron: "0 */2 * * * ?"
         lock-at-least-for: "PT30S"
         zone: "America/Sao_Paulo"
-        interval-days: 0
+        interval-days: 3
         min-favorites: 1
       receipts:
         cron: "0 6 * * * ?"
